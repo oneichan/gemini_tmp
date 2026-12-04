@@ -13,18 +13,38 @@ GRASS_Y = 2.0
 SAND_Y = 0.0
 WATER_Y = -1.2
 FLOOR_Y = -5.0
+PERSON_SCALE = 0.72
 
 # ---------------------------------------------------------------- palette
+# 32 colors arranged as material ramps (light / base / shadow), so shaded
+# faces use a real darker tone instead of dithering.
 PALETTE = [
-    0x2D2A3E, 0x2F6FA8, 0x4A9FD0, 0x86D2E0, 0xE8F6F4, 0xF0DBA0, 0xD6B878,
-    0x3F8F4A, 0x69B85A, 0x9FD46E, 0x8A5A3C, 0x5E3B2A, 0x2F7A45, 0xF6CAA4,
-    0xDCA07E, 0xE0503E, 0xF29B38, 0xF5D04A, 0xF29AB6, 0x4F78C9, 0x8A63C4,
-    0x6B4430, 0x3B3040, 0x9AA0A8, 0x6C7280, 0xC8504A, 0xF4EAD2, 0xCFA46A,
-    0xFFF6E0, 0x2D5A3C, 0xFFB38A, 0x7FC34F,
+    0x2B2238,                                # outline
+    0x255F9A, 0x3E92CC, 0x7FD3DD, 0xF4FBF6,  # sea: deep, sea, shallow, foam/white
+    0xFAEBC0, 0xEED49A, 0xC9A66E,            # sand: light, base, shadow
+    0xA8DA6C, 0x6FBF57, 0x45944A, 0x2C6B43,  # green: light, grass, shadow, deep leaf
+    0xD9AE72, 0x9A6440, 0x5F3C2C,            # wood: path, wood, dark wood
+    0xF8CFAA, 0xDDA07E,                      # skin, skin shadow
+    0xF6EDD6, 0xD5C3A4,                      # wall, wall shadow
+    0xE2543F, 0xA8363A,                      # red, red shadow
+    0xF29B38, 0xF6D44E, 0xF39BB8,            # orange, yellow, pink
+    0x4F7ED0, 0x34529A,                      # blue, blue shadow
+    0x8D66C8, 0x5E4497,                      # purple, purple shadow
+    0xA7AEB6, 0x6E7484,                      # stone, stone shadow
+    0x6E4630, 0x3A2F42,                      # brown hair, black hair
 ]
-(K, DSEA, SEA, SHAL, FOAM, SAND, SANDD, GRD, GR, GRL, TRK, TRKD, LEAF, SKIN,
- SKIND, RED, ORG, YEL, PINK, BLUE, PURP, HAIR, HAIRK, GRY, GRYD, ROOF, CREAM,
- DIRT, PAPER, HUD, PEACH, GR2) = range(32)
+(K, DSEA, SEA, SHAL, FOAM, SANDL, SAND, SANDD, GRL, GR, GRD, LEAF, DIRT, TRK,
+ TRKD, SKIN, SKIND, CREAM, CREAMD, RED, REDD, ORG, YEL, PINK, BLUE, BLUED,
+ PURP, PURPD, GRY, GRYD, HAIR, HAIRK) = range(32)
+ROOF, PAPER, PEACH = RED, FOAM, PINK
+# color -> its shadow tone
+SHADE = {
+    DSEA: K, SEA: DSEA, SHAL: SEA, FOAM: CREAMD, SANDL: SAND, SAND: SANDD,
+    SANDD: TRK, GRL: GR, GR: GRD, GRD: LEAF, LEAF: HAIRK, DIRT: TRK, TRK: TRKD,
+    TRKD: K, SKIN: SKIND, SKIND: TRK, CREAM: CREAMD, CREAMD: GRYD, RED: REDD,
+    REDD: TRKD, ORG: TRK, YEL: ORG, PINK: REDD, BLUE: BLUED, BLUED: K,
+    PURP: PURPD, PURPD: K, GRY: GRYD, GRYD: K, HAIR: TRKD, HAIRK: K, K: K,
+}
 
 # --------------------------------------------------------------- map
 T_DEEP, T_SEA, T_SHORE, T_SAND, T_GRASS, T_PATH, T_BRIDGE, T_PLAZA, T_RIVER = range(9)
@@ -225,12 +245,12 @@ class Tree(Static):
         r = random.Random(seed)
         self.fruit = fruit
         self.lean = r.uniform(-4, 4)
-        self.size = r.uniform(0.9, 1.1)
+        self.size = r.uniform(1.15, 1.35)
 
     def on_draw(self):
         s = self.size
         self.box(T(0, 3 * s, 0), Vec3(2.2, 6 * s, 2.2), TRK)
-        self.sphere(Vec3(0, 9 * s, 0), 5.2 * s, LEAF)
+        self.sphere(Vec3(0, 9 * s, 0), 5.2 * s, GRD)
         self.sphere(Vec3(-1.5, 11 * s, 1.2), 3.6 * s, GR)
         self.sphere(Vec3(2, 10 * s, -1), 3.2 * s, GR)
         if self.fruit is not None:
@@ -249,7 +269,7 @@ class Pine(Static):
     def on_draw(self):
         self.box(T(0, 1.5, 0), Vec3(1.8, 3, 1.8), TRK)
         for y, r, h in ((2.5, 5.5, 7), (6, 4.3, 6), (9.5, 3, 5)):
-            self.prim(T(0, y, 0) * Mat4.from_scale(Vec3(r, h, r)), Pine.cone, LEAF)
+            self.prim(T(0, y, 0) * Mat4.from_scale(Vec3(r, h, r)), Pine.cone, GRD)
 
 
 class Rock(Static):
@@ -331,7 +351,8 @@ class Person(Node):
         self.place()
 
     def place(self):
-        self.transform = T(self.x, self.y, self.z) * Mat4.from_euler(Vec3(0, self.heading, 0))
+        self.transform = (T(self.x, self.y, self.z) * Mat4.from_euler(Vec3(0, self.heading, 0))
+                          * Mat4.from_scale(Vec3(PERSON_SCALE, PERSON_SCALE, PERSON_SCALE)))
 
     def on_draw(self):
         hair, style, shirt, bottom, skirt, hat = self.spec
@@ -367,8 +388,8 @@ class Person(Node):
             self.box(T(side * 1.35, hy - 0.2, 2.72), Vec3(0.7, 1.3, 0.2), K)
             self.box(T(side * 2.2, hy - 1.4, 2.72), Vec3(1.0, 0.5, 0.2), PINK)
         if hat is not None:
-            self.box(T(0, hy + 3.4, -0.2), Vec3(7.0, 1.8, 6.2), hat)
-            self.box(T(0, hy + 2.7, 3.4), Vec3(6.0, 0.4, 2.4), hat)
+            self.box(T(0, hy + 3.2, -0.2), Vec3(6.9, 1.2, 6.1), hat)
+            self.box(T(0, hy + 2.8, 3.2), Vec3(5.2, 0.4, 1.8), hat)
         # blob shadow
         self.outline = None
         self.shaded(False)
@@ -392,8 +413,10 @@ class Game(Node):
         self.shading = Shading(pyxel.colors)
         self.shading.direction = Vec3(-0.45, -1.0, -0.6)
         for c in range(len(PALETTE)):
-            for level in range(3, Shading.LEVEL_COUNT):
-                self.shading[c, level] = (c, c)  # lit faces keep their own color
+            d = SHADE[c]
+            for level in range(Shading.LEVEL_COUNT):
+                # dark faces get the material's shadow tone, lit faces keep their color
+                self.shading[c, level] = (d, d) if level <= 2 else (c, c)
         self.camera = Camera()
         self.camera.clear_color = DSEA
         self.camera.fov = 45
@@ -458,7 +481,7 @@ class Game(Node):
                 self.add_child(Tree(x, z, GRASS_Y, None, seed=placed))
             else:
                 self.add_child(Pine(x, z, GRASS_Y))
-            self.solids.append((x, z, 3.2))
+            self.solids.append((x, z, 3.6))
             placed += 1
         for _ in range(6):
             for _ in range(200):
@@ -482,7 +505,7 @@ class Game(Node):
             if s[0] == "box":
                 if s[1] - 2 < x < s[3] + 2 and s[2] - 2 < z < s[4] + 2:
                     return True
-            elif (s[0] - x) ** 2 + (s[1] - z) ** 2 < (s[2] + 2.2) ** 2:
+            elif (s[0] - x) ** 2 + (s[1] - z) ** 2 < (s[2] + 1.6) ** 2:
                 return True
         return False
 
@@ -528,8 +551,8 @@ class Game(Node):
         p = self.player
         target = Vec3(p.x, p.y, p.z)
         self.cam_pos = self.cam_pos.lerp(target, 0.15)
-        eye = self.cam_pos + Vec3(0, 44, 58)
-        self.camera.transform = Mat4.look_at(eye, self.cam_pos + Vec3(0, 6, 0))
+        eye = self.cam_pos + Vec3(0, 40, 52)
+        self.camera.transform = Mat4.look_at(eye, self.cam_pos + Vec3(0, 4, 0))
         self.draw(0, 0, W, H)
         if self.hint_t:
             msg = "十字キーで あるいてみよう"
