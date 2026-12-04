@@ -16,35 +16,66 @@ FLOOR_Y = -5.0
 PERSON_SCALE = 0.72
 
 # ---------------------------------------------------------------- palette
-# 32 colors arranged as material ramps (light / base / shadow), so shaded
-# faces use a real darker tone instead of dithering.
-PALETTE = [
-    0x2B2238,                                # outline
-    0x255F9A, 0x3E92CC, 0x7FD3DD, 0xF4FBF6,  # sea: deep, sea, shallow, foam/white
-    0xFAEBC0, 0xEED49A, 0xC9A66E,            # sand: light, base, shadow
-    0xA8DA6C, 0x6FBF57, 0x45944A, 0x2C6B43,  # green: light, grass, shadow, deep leaf
-    0xD9AE72, 0x9A6440, 0x5F3C2C,            # wood: path, wood, dark wood
-    0xF8CFAA, 0xDDA07E,                      # skin, skin shadow
-    0xF6EDD6, 0xD5C3A4,                      # wall, wall shadow
-    0xE2543F, 0xA8363A,                      # red, red shadow
-    0xF29B38, 0xF6D44E, 0xF39BB8,            # orange, yellow, pink
-    0x4F7ED0, 0x34529A,                      # blue, blue shadow
-    0x8D66C8, 0x5E4497,                      # purple, purple shadow
-    0xA7AEB6, 0x6E7484,                      # stone, stone shadow
-    0x6E4630, 0x3A2F42,                      # brown hair, black hair
+# 64 colors arranged as material ramps (light / base / shadow / deep), so
+# shaded faces use a real darker tone instead of dithering. Clothing hues get
+# full ramps too, ready for customization.
+RAMPS = [
+    # name: colors from light to dark
+    ("K", [0x2B2238]),
+    ("sea", [0xF4FBF6, 0x7FD3DD, 0x3E92CC, 0x255F9A, 0x1B4A80]),
+    ("sand", [0xFAEBC0, 0xEED49A, 0xC9A66E, 0xA8844F]),
+    ("green", [0xA8DA6C, 0x6FBF57, 0x45944A, 0x2C6B43, 0x1E4A33]),
+    ("wood", [0xD9AE72, 0xB88B55, 0x9A6440, 0x5F3C2C]),
+    ("skin", [0xFFE0C4, 0xF8CFAA, 0xDDA07E]),
+    ("skin2", [0xC98A5E, 0x9C6440]),
+    ("wall", [0xFFFBEF, 0xF6EDD6, 0xD5C3A4]),
+    ("stone", [0xD3D7DC, 0xA7AEB6, 0x6E7484, 0x474B5A]),
+    ("red", [0xF08A78, 0xE2543F, 0xA8363A]),
+    ("orange", [0xF8C27A, 0xF29B38, 0xC06A26]),
+    ("yellow", [0xFBE89A, 0xF6D44E, 0xC9A032]),
+    ("teal", [0x9BE3CF, 0x3FB39A, 0x267C6E]),
+    ("blue", [0x9DB8F0, 0x4F7ED0, 0x34529A, 0x2F3F78]),
+    ("purple", [0xC2A6E8, 0x8D66C8, 0x5E4497]),
+    ("pink", [0xFBC6D6, 0xF39BB8, 0xC86A8C]),
+    ("hair", [0x9A6A48, 0x6E4630, 0x4A2E22]),
+    ("blond", [0xE8C070, 0xB88E48]),
+    ("black", [0x4A4058, 0x3A2F42]),
+    ("extra", [0xFFB38A, 0xBFE6F5, 0x2A3F66, 0x9ED84A]),
 ]
-(K, DSEA, SEA, SHAL, FOAM, SANDL, SAND, SANDD, GRL, GR, GRD, LEAF, DIRT, TRK,
- TRKD, SKIN, SKIND, CREAM, CREAMD, RED, REDD, ORG, YEL, PINK, BLUE, BLUED,
- PURP, PURPD, GRY, GRYD, HAIR, HAIRK) = range(32)
-ROOF, PAPER, PEACH = RED, FOAM, PINK
-# color -> its shadow tone
-SHADE = {
-    DSEA: K, SEA: DSEA, SHAL: SEA, FOAM: CREAMD, SANDL: SAND, SAND: SANDD,
-    SANDD: TRK, GRL: GR, GR: GRD, GRD: LEAF, LEAF: HAIRK, DIRT: TRK, TRK: TRKD,
-    TRKD: K, SKIN: SKIND, SKIND: TRK, CREAM: CREAMD, CREAMD: GRYD, RED: REDD,
-    REDD: TRKD, ORG: TRK, YEL: ORG, PINK: REDD, BLUE: BLUED, BLUED: K,
-    PURP: PURPD, PURPD: K, GRY: GRYD, GRYD: K, HAIR: TRKD, HAIRK: K, K: K,
-}
+PALETTE = [c for _, cols in RAMPS for c in cols]
+NCOL = len(PALETTE)
+assert NCOL == 64, NCOL
+(K,
+ FOAM, SHAL, SEA, DSEA, DDSEA,
+ SANDL, SAND, SANDD, SANDDD,
+ GRL, GR, GRD, LEAF, LEAFD,
+ DIRT, DIRTD, TRK, TRKD,
+ SKINL, SKIN, SKIND, SKIN2, SKIN2D,
+ CREAML, CREAM, CREAMD,
+ GRYL, GRY, GRYD, GRYDD,
+ REDL, RED, REDD,
+ ORGL, ORG, ORGD,
+ YELL, YEL, YELD,
+ TEALL, TEAL, TEALD,
+ BLUEL, BLUE, BLUED, NAVY,
+ PURPL, PURP, PURPD,
+ PINKL, PINK, PINKD,
+ HAIRL, HAIR, HAIRD,
+ BLOND, BLONDD,
+ SOFTK, HAIRK,
+ PEACH, SKY, NIGHT, LIME) = range(NCOL)
+ROOF, PAPER = RED, FOAM
+# color -> its shadow tone: the next darker color in its ramp
+SHADE = {K: K}
+_i = 0
+for _name, _cols in RAMPS:
+    for _j in range(len(_cols)):
+        SHADE[_i + _j] = _i + min(_j + 1, len(_cols) - 1)
+    _i += len(_cols)
+SHADE.update({TRKD: K, LEAFD: K, HAIRK: K, GRYDD: K, NAVY: K, PURPD: NAVY,
+              REDD: TRKD, ORGD: TRKD, YELD: ORGD, PINKD: PURPD, SKIND: SKIN2,
+              SKIN2D: TRKD, CREAMD: GRYD, BLONDD: HAIRD, HAIRD: K, SOFTK: HAIRK,
+              PEACH: ORG, SKY: SHAL, NIGHT: K, LIME: GR, TEALD: LEAF, BLUED: NAVY, SANDDD: TRK})
 
 # --------------------------------------------------------------- map
 T_DEEP, T_SEA, T_SHORE, T_SAND, T_GRASS, T_PATH, T_BRIDGE, T_PLAZA, T_RIVER = range(9)
@@ -136,14 +167,14 @@ class MeshBuilder:
         n = len(self.pos) // 3
         for p in (a, b, c, d):
             self.pos += [p[0], p[1], p[2]]
-            self.uv += [(col + 0.5) / 32, 0.5]
+            self.uv += [(col + 0.5) / NCOL, 0.5]
         self.idx += [n, n + 1, n + 2, n, n + 2, n + 3]
 
     def tri(self, a, b, c, col):
         n = len(self.pos) // 3
         for p in (a, b, c):
             self.pos += [p[0], p[1], p[2]]
-            self.uv += [(col + 0.5) / 32, 0.5]
+            self.uv += [(col + 0.5) / NCOL, 0.5]
         self.idx += [n, n + 1, n + 2]
 
     def build(self):
@@ -415,16 +446,17 @@ class Game(Node):
         for c in range(len(PALETTE)):
             d = SHADE[c]
             for level in range(Shading.LEVEL_COUNT):
-                # dark faces get the material's shadow tone, lit faces keep their color
-                self.shading[c, level] = (d, d) if level <= 2 else (c, c)
+                # two shadow steps for faces turned away from the light; lit faces keep their color
+                dd = SHADE[d]
+                self.shading[c, level] = (dd, dd) if level <= 1 else (d, d) if level == 2 else (c, c)
         self.camera = Camera()
-        self.camera.clear_color = DSEA
+        self.camera.clear_color = DDSEA
         self.camera.fov = 45
         self.camera.near = 4
         self.camera.far = 420
 
-        self.pal_img = pyxel.Image(32, 1)
-        for i in range(32):
+        self.pal_img = pyxel.Image(NCOL, 1)
+        for i in range(NCOL):
             self.pal_img.pset(i, 0, i)
         self.grid = gen_map()
         self.terrain = build_terrain(self.grid)
@@ -545,7 +577,7 @@ class Game(Node):
         self.prim(Mat4.IDENTITY, self.terrain, self.pal_img)
         # endless sea around the map
         self.rect(T(MAP_N * S / 2, WATER_Y - 0.05, MAP_N * S / 2) * Mat4.from_euler(Vec3(-90, 0, 0)),
-                  MAP_N * S * 4, MAP_N * S * 4, DSEA)
+                  MAP_N * S * 4, MAP_N * S * 4, DDSEA)
 
     def draw_game(self):
         p = self.player
