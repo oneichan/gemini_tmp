@@ -1,0 +1,70 @@
+"""Headless test: replay scripted input and save screenshots (run under xvfb-run)."""
+import os, sys, struct, zlib, runpy
+import pyxel
+
+OUT = sys.argv[1] if len(sys.argv) > 1 else "shots"
+os.makedirs(OUT, exist_ok=True)
+# frame -> keys held; frame -> screenshot name
+SCRIPT = [  # (start, end, keys)
+    (10, 11, {pyxel.KEY_Z}),
+    (40, 70, {pyxel.KEY_UP}),
+    (70, 130, {pyxel.KEY_LEFT}),
+    (130, 200, {pyxel.KEY_UP, pyxel.KEY_SHIFT}),
+]
+SHOTS = {5: "title", 60: "start", 200: "walk"}
+END = 210
+ACTIONS = {}
+if len(sys.argv) > 2 and sys.argv[2] == "interact":
+    Z = {pyxel.KEY_Z}
+    SCRIPT = [(10, 11, Z), (25, 26, Z), (60, 61, Z), (70, 71, Z), (80, 81, Z),
+              (95, 96, Z), (145, 146, Z), (155, 156, Z), (205, 206, Z), (250, 251, Z)]
+    def near_tree(g):
+        t = next(o for o in g.objs if o["k"] == "tree" and o["fruit"])
+        g.player.x, g.player.y, g.player.dir = t["x"], t["y"] + 9, 1
+    def near(g, a):
+        g.player.x, g.player.y, g.player.dir = a.x, a.y + 9, 1
+        a.target = None; a.wait = 999
+    ACTIONS = {20: near_tree, 90: lambda g: near(g, g.npcs[0]), 150: lambda g: near(g, g.keeper)}
+    SHOTS = {33: "shake", 86: "picked", 140: "talk", 200: "shop", 240: "sold"}
+    END = 260
+held_now = set()
+prev = set()
+frame = [0]
+_btn, _btnp = pyxel.btn, pyxel.btnp
+pyxel.btn = lambda k: k in held_now
+pyxel.btnp = lambda k, *a, **kw: k in held_now and k not in prev
+
+def save(name):
+    rgb = [((c >> 16) & 255, (c >> 8) & 255, c & 255) for c in pyxel.colors.to_list()]
+    S = 3
+    rows = []
+    for y in range(pyxel.height):
+        line = bytearray([0])
+        for x in range(pyxel.width):
+            line += bytes(rgb[pyxel.pget(x, y)]) * S
+        rows.extend([bytes(line)] * S)
+    w, h = pyxel.width * S, pyxel.height * S
+    def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b"")
+    open(os.path.join(OUT, name + ".png"), "wb").write(png)
+
+_run = pyxel.run
+def run(update, draw):
+    def u():
+        global prev, held_now
+        prev = held_now
+        f = frame[0]
+        if f in ACTIONS: ACTIONS[f](update.__self__)
+        held_now = set().union(*[k for s, e, k in SCRIPT if s <= f < e]) if any(s <= f < e for s, e, _ in SCRIPT) else set()
+        update()
+    def d():
+        draw()
+        f = frame[0]
+        if f in SHOTS: save(SHOTS[f])
+        frame[0] += 1
+        if f >= END: pyxel.quit()
+    _run(u, d)
+pyxel.run = run
+os.chdir(os.path.join(os.path.dirname(__file__), "..", "game"))
+sys.path.insert(0, ".")
+runpy.run_path("main.py", run_name="__main__")
