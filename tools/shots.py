@@ -1,6 +1,7 @@
 """Headless test: replay scripted input and save screenshots (run under xvfb-run)."""
 import os, sys, struct, zlib, runpy
-import pyxel
+import pyxel, time
+TIMES = []
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "shots"
 os.makedirs(OUT, exist_ok=True)
@@ -14,6 +15,11 @@ SCRIPT = [  # (start, end, keys)
 SHOTS = {5: "title", 60: "start", 200: "walk"}
 END = 210
 ACTIONS = {}
+if len(sys.argv) > 2 and sys.argv[2] == "walk3d":
+    SCRIPT = [(5, 25, {pyxel.KEY_DOWN}), (40, 70, {pyxel.KEY_LEFT}), (70, 150, {pyxel.KEY_UP, pyxel.KEY_SHIFT}),
+              (150, 230, {pyxel.KEY_RIGHT, pyxel.KEY_UP})]
+    SHOTS = {30: "front", 60: "side", 150: "run", 230: "far"}
+    END = 232
 if len(sys.argv) > 2 and sys.argv[2] == "interact":
     Z = {pyxel.KEY_Z}
     SCRIPT = [(10, 11, Z), (25, 26, Z), (60, 61, Z), (70, 71, Z), (80, 81, Z),
@@ -58,11 +64,13 @@ def run(update, draw):
         held_now = set().union(*[k for s, e, k in SCRIPT if s <= f < e]) if any(s <= f < e for s, e, _ in SCRIPT) else set()
         update()
     def d():
-        draw()
+        t0 = time.perf_counter(); draw(); TIMES.append(time.perf_counter() - t0)
         f = frame[0]
         if f in SHOTS: save(SHOTS[f])
         frame[0] += 1
-        if f >= END: pyxel.quit()
+        if f >= END:
+            print(f'draw avg {1000*sum(TIMES)/len(TIMES):.1f} ms, max {1000*max(TIMES):.1f} ms')
+            pyxel.quit()
     _run(u, d)
 pyxel.run = run
 os.chdir(os.path.join(os.path.dirname(__file__), "..", "game"))
