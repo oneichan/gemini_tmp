@@ -73,8 +73,8 @@ for _name, _cols in RAMPS:
         SHADE[_i + _j] = _i + min(_j + 1, len(_cols) - 1)
     _i += len(_cols)
 SHADE.update({TRKD: K, LEAFD: K, HAIRK: K, GRYDD: K, NAVY: K, PURPD: NAVY,
-              REDD: TRKD, ORGD: TRKD, YELD: ORGD, PINKD: PURPD, SKIND: SKIN2,
-              SKIN2D: TRKD, CREAMD: GRYD, BLONDD: HAIRD, HAIRD: K, SOFTK: HAIRK,
+              REDD: TRKD, ORGD: TRKD, YELD: ORGD, PINKD: REDD, SKIND: SKIN2,
+              SKIN2D: TRKD, CREAMD: SANDDD, BLONDD: HAIRD, HAIRD: K, SOFTK: HAIRK,
               PEACH: ORG, SKY: SHAL, NIGHT: K, LIME: GR, TEALD: LEAF, BLUED: NAVY, SANDDD: TRK})
 
 # --------------------------------------------------------------- map
@@ -360,23 +360,35 @@ class Shop(Static):
 
 # --------------------------------------------------------------- people
 CHARS = {
-    # hair, style, shirt, bottom, skirt?, hat
-    "player": (HAIR, "short", BLUE, HAIRK, False, RED),
-    "haruka": (ORG, "long", PINK, CREAM, True, None),
-    "minato": (HAIRK, "short", SEA, SANDD, False, None),
-    "gen": (GRY, "short", GRD, TRKD, False, DIRT),
+    # skin, hair, hair style, shirt, bottom, skirt?, hat
+    "player": (SKIN, HAIR, "short", BLUE, NAVY, False, RED),
+    "haruka": (SKIN, ORG, "long", PINK, CREAM, True, None),
+    "minato": (SKIN2, HAIRK, "short", TEAL, SANDD, False, None),
+    "gen": (SKIN, GRYL, "short", GRD, TRK, False, DIRT),
 }
+SPHERE = None
+CAPSULE = None
+
+
+def ellipsoid(node, x, y, z, sx, sy, sz, col, base=None):
+    """Draw a sphere stretched to radii (sx, sy, sz), optionally inside a parent matrix."""
+    m = T(x, y, z) * Mat4.from_scale(Vec3(sx, sy, sz))
+    node.prim(m if base is None else base * m, SPHERE, col)
 
 
 class Person(Node):
-    def __init__(self, kind, x, z):
+    def __init__(self, kind, x, z, heading=0.0):
         super().__init__()
+        global SPHERE, CAPSULE
+        if SPHERE is None:
+            SPHERE, CAPSULE = Primitive.sphere(1.0), Primitive.capsule(1.0, 0.5)
         self.kind = kind
         self.spec = CHARS[kind]
         self.x, self.z = x, z
         self.y = GRASS_Y
-        self.heading = 0.0
+        self.heading = heading
         self.walk = 0.0
+        self.idle = random.uniform(0, 6)
         self.moving = False
         self.outline = K
         self.place()
@@ -385,42 +397,49 @@ class Person(Node):
         self.transform = (T(self.x, self.y, self.z) * Mat4.from_euler(Vec3(0, self.heading, 0))
                           * Mat4.from_scale(Vec3(PERSON_SCALE, PERSON_SCALE, PERSON_SCALE)))
 
+    def on_update(self):
+        self.idle += 0.08
+
     def on_draw(self):
-        hair, style, shirt, bottom, skirt, hat = self.spec
-        sw = math.sin(self.walk) * (32 if self.moving else 0)
-        bob = abs(math.cos(self.walk)) * 0.5 if self.moving else 0
-        # legs (pivot at hip)
+        skin, hair, style, shirt, bottom, skirt, hat = self.spec
+        sw = math.sin(self.walk) * (34 if self.moving else 0)
+        bob = abs(math.cos(self.walk)) * 0.5 if self.moving else math.sin(self.idle) * 0.15
+        # legs and shoes (pivot at hip)
         for side, sgn in ((-1, 1), (1, -1)):
-            leg = T(side * 1.15, 3.6 + bob, 0) * Mat4.from_euler(Vec3(sw * sgn, 0, 0))
-            self.box(leg * T(0, -1.6, 0), Vec3(1.7, 3.2, 1.9), SKIN if skirt else bottom)
-            self.box(leg * T(0, -3.3, 0.3), Vec3(1.9, 0.8, 2.4), K)
+            leg = T(side * 1.05, 3.4 + bob, 0) * Mat4.from_euler(Vec3(sw * sgn, 0, 0))
+            self.prim(leg * T(0, -1.2, 0) * Mat4.from_scale(Vec3(1.5, 1.2, 1.5)), CAPSULE,
+                      skin if skirt else bottom)
+            ellipsoid(self, 0, -2.6, 0.35, 0.95, 0.6, 1.25, SOFTK, leg)
         # body
-        self.box(T(0, 5.4 + bob, 0), Vec3(4.6, 3.8, 3.0), shirt)
+        ellipsoid(self, 0, 5.5 + bob, 0, 2.35, 2.5, 2.0, shirt)
         if skirt:
-            self.box(T(0, 3.7 + bob, 0), Vec3(5.2, 1.8, 3.6), bottom)
+            ellipsoid(self, 0, 4.0 + bob, 0, 2.8, 1.5, 2.4, bottom)
         else:
-            self.box(T(0, 3.8 + bob, 0), Vec3(4.6, 1.2, 3.0), bottom)
-        # arms (pivot at shoulder)
+            ellipsoid(self, 0, 4.0 + bob, 0, 2.3, 1.2, 1.95, bottom)
+        # arms (pivot at shoulder) and round hands
         for side, sgn in ((-1, -1), (1, 1)):
-            arm = T(side * 2.95, 7.0 + bob, 0) * Mat4.from_euler(Vec3(sw * sgn, 0, side * -6))
-            self.box(arm * T(0, -1.4, 0), Vec3(1.3, 2.8, 1.5), shirt)
-            self.box(arm * T(0, -3.1, 0), Vec3(1.2, 1.0, 1.3), SKIN)
-        # head
-        hy = 10.6 + bob
-        self.box(T(0, hy, 0), Vec3(6.2, 5.6, 5.4), SKIN)
-        self.box(T(0, hy + 2.6, -0.2), Vec3(6.8, 1.6, 6.0), hair)
-        self.box(T(0, hy + 0.3, -2.7), Vec3(6.8, 4.8, 1.0), hair)
-        for side in (-1, 1):
-            self.box(T(side * 3.1, hy + 0.9, -0.6), Vec3(0.9, 3.2, 4.0), hair)
-        self.box(T(-1.6, hy + 1.9, 2.75), Vec3(2.8, 0.9, 0.4), hair)
+            arm = T(side * 2.3, 6.9 + bob, 0) * Mat4.from_euler(Vec3(sw * sgn, 0, side * -14))
+            self.prim(arm * T(0, -1.1, 0) * Mat4.from_scale(Vec3(1.15, 1.0, 1.15)), CAPSULE, shirt)
+            ellipsoid(self, 0, -2.3, 0, 0.75, 0.75, 0.75, skin, arm)
+        # head: big round chibi head with a hair cap slightly behind it
+        hy = 10.9 + bob
+        self.shaded(False)  # keep faces evenly lit, like a painted doll
+        ellipsoid(self, 0, hy, 0, 3.4, 3.2, 3.3, skin)
+        self.shaded(True)
+        ellipsoid(self, 0, hy + 0.65, -0.4, 3.6, 3.3, 3.55, hair)
         if style == "long":
-            self.box(T(0, hy - 2.6, -2.3), Vec3(6.4, 4.0, 1.4), hair)
+            ellipsoid(self, 0, hy - 2.0, -1.6, 3.3, 3.2, 2.0, hair)
+        elif style == "bun":
+            ellipsoid(self, 0, hy + 3.5, -1.3, 1.4, 1.3, 1.4, hair)
+        # face (no outline on the small parts)
+        self.outline = None
         for side in (-1, 1):
-            self.box(T(side * 1.35, hy - 0.2, 2.72), Vec3(0.7, 1.3, 0.2), K)
-            self.box(T(side * 2.2, hy - 1.4, 2.72), Vec3(1.0, 0.5, 0.2), PINK)
+            ellipsoid(self, side * 1.15, hy - 0.25, 3.0, 0.42, 0.62, 0.3, K)
+            ellipsoid(self, side * 2.05, hy - 1.1, 2.45, 0.6, 0.35, 0.3, PINKL)
+        self.outline = K
         if hat is not None:
-            self.box(T(0, hy + 3.2, -0.2), Vec3(6.9, 1.2, 6.1), hat)
-            self.box(T(0, hy + 2.8, 3.2), Vec3(5.2, 0.4, 1.8), hat)
+            ellipsoid(self, 0, hy + 2.2, -0.35, 3.7, 1.9, 3.7, hat)
+            ellipsoid(self, 0, hy + 1.25, 2.7, 2.6, 0.32, 1.8, hat)
         # blob shadow
         self.outline = None
         self.shaded(False)
@@ -466,7 +485,13 @@ class Game(Node):
         hx, hy = HOUSES[0][1], HOUSES[0][2]
         self.player = Person("player", hx * S + S / 2, hy * S + 30)
         self.add_child(self.player)
+        # villagers stand in front of their homes for now
+        for kind, (_, hx, hy) in zip(("haruka", "minato", "gen"), HOUSES[1:]):
+            npc = Person(kind, hx * S + S / 2 + 9, hy * S + S / 2 + 16, heading=-15)
+            self.add_child(npc)
+            self.solids.append((npc.x, npc.z, 2.5))
         self.cam_pos = Vec3(self.player.x, 0, self.player.z)
+        self.cam_offset = Vec3(0, 40, 52)
         self.t = 0
         self.hint_t = 150
         pyxel.run(self.update_game, self.draw_game)
@@ -583,7 +608,7 @@ class Game(Node):
         p = self.player
         target = Vec3(p.x, p.y, p.z)
         self.cam_pos = self.cam_pos.lerp(target, 0.15)
-        eye = self.cam_pos + Vec3(0, 40, 52)
+        eye = self.cam_pos + self.cam_offset
         self.camera.transform = Mat4.look_at(eye, self.cam_pos + Vec3(0, 4, 0))
         self.draw(0, 0, W, H)
         if self.hint_t:

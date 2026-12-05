@@ -15,6 +15,20 @@ SCRIPT = [  # (start, end, keys)
 SHOTS = {5: "title", 60: "start", 200: "walk"}
 END = 210
 ACTIONS = {}
+if len(sys.argv) > 2 and sys.argv[2] == "people":
+    SCRIPT = [(5, 8, {pyxel.KEY_DOWN})]
+    def go(g, kind):
+        n = next(c for c in g.children if getattr(c, "kind", None) == kind)
+        g.player.x, g.player.z, g.player.heading = n.x - 10, n.z + 4, 0
+        g.cam_pos = Vec3(n.x - 5, n.y, n.z)
+        g.cam_offset = Vec3(0, 9, 26)
+    from pyxel.cube import Vec3
+    def me(g):
+        g.cam_offset = Vec3(0, 9, 22)
+        g.player.heading = 20
+    ACTIONS = {9: me, 20: lambda g: go(g, "haruka"), 40: lambda g: go(g, "minato"), 60: lambda g: go(g, "gen")}
+    SHOTS = {15: "player", 35: "haruka", 55: "minato", 75: "gen"}
+    END = 78
 if len(sys.argv) > 2 and sys.argv[2] == "walk3d":
     SCRIPT = [(5, 25, {pyxel.KEY_DOWN}), (40, 70, {pyxel.KEY_LEFT}), (70, 150, {pyxel.KEY_UP, pyxel.KEY_SHIFT}),
               (150, 230, {pyxel.KEY_RIGHT, pyxel.KEY_UP})]
