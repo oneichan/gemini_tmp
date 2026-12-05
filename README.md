@@ -28,3 +28,4 @@ In `game_2d/` you can also shake fruit trees and pick up the fruit, pull weeds, 
 ## Tests
 
 `xvfb-run -a python3 tools/shots.py OUT_DIR [walk3d|interact]` plays scripted input with no visible window and saves screenshots.
+`python3 tools/make_face_font.py` rebuilds the pixel-art face parts (`game/assets/face.bdf`, drawn with `Node.text` so eyes and mouths stay pixel-exact in 3D).

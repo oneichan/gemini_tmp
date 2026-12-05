@@ -7,11 +7,21 @@ accessories), so new islanders are made by combining parts, not by modeling.
 import math
 import random
 
+import pyxel
 from pyxel.cube import Mat4, Node, Primitive, Vec3
+
+from face_glyphs import GLYPHS
 
 from palette import *  # noqa: F401,F403
 
 PERSON_SCALE = 0.72
+_FACE_FONT = []
+
+
+def face_font():
+    if not _FACE_FONT:
+        _FACE_FONT.append(pyxel.Font("assets/face.bdf"))
+    return _FACE_FONT[0]
 
 DEFAULT = dict(
     name="", height=1.0, girth=1.0, head=1.0, legs=1.0,
@@ -128,6 +138,8 @@ def R(x, y, z):
 
 # ------------------------------------------------------------- person
 class Person(Node):
+    view = None  # (camera eye, forward, focal length in px), set by the game each frame
+
     def __init__(self, kind, x, z, y=0.0, heading=0.0):
         super().__init__()
         prims()
@@ -139,6 +151,9 @@ class Person(Node):
         self.idle = random.uniform(0, 6)
         self.moving = False
         self.shadow_col = GRD
+        self.tier = "M"
+        self.cur_tier = "M"
+        self.glasses = any(a == "glasses" or (isinstance(a, tuple) and a[0] == "glasses") for a in self.c["acc"])
         self.outline = K
         self.place()
 
@@ -311,48 +326,58 @@ class Person(Node):
             self.ell(0.6 * hd, hy + 1.1 * hd, 1.9 * hd, 3.0 * hd, 1.6 * hd, 1.6 * hd, hair)
         self.draw_hat(c, hd, hy)
 
+    def face_tier(self, hd, hy):
+        """S, M or L: which pixel-art face fits the head's size on screen."""
+        view = Person.view
+        if view is None:
+            return "M"
+        eye, fwd, focal = view
+        s = PERSON_SCALE * self.c["height"]
+        depth = ((self.x - eye.x) * fwd.x + (self.y + hy * s - eye.y) * fwd.y
+                 + (self.z - eye.z) * fwd.z)
+        r = focal * 3.3 * hd * s / max(depth, 1.0)
+        # hysteresis so a face never flips size back and forth
+        bounds = {"S": (0, 10.5), "M": (9.5, 15.5), "L": (14.5, 999)}
+        lo, hi = bounds[self.tier]
+        if r < lo:
+            self.tier = "M" if self.tier == "L" else "S"
+        elif r >= hi:
+            self.tier = "M" if self.tier == "S" else "L"
+        return self.tier
+
+    def glyph(self, part, x, y, z, col, col2=None):
+        a, b = GLYPHS[(part, self.cur_tier)]
+        pos = Vec3(x, y, z)
+        self.text(pos, a, col, font=face_font())
+        if b is not None:
+            self.text(pos, b, FOAM if col2 is None else col2, font=face_font())
+
     def draw_face(self, c, hd, hy):
-        self.outline = None
+        """Eyes, brows, cheeks and mouth are pixel-art glyphs at fixed pixel
+        sizes, so faces stay crisp however the camera moves."""
+        self.cur_tier = self.face_tier(hd, hy)
         eyes = c["eyes"]
         ex, ey = 1.15 * hd, hy - 0.25 * hd
         for side in (-1, 1):
             x = side * ex
-            z = self.face_z(hd, x, ey - hy)
-            if eyes == "closed":
-                self.ell(x, ey + 0.1, z, 0.6 * hd, 0.17 * hd, 0.3, K, small=True)
-            elif eyes == "sleepy":
-                self.ell(x, ey - 0.15, z, 0.5 * hd, 0.3 * hd, 0.3, K, small=True)
-                self.ell(x, ey - 0.75 * hd, z - 0.1, 0.55 * hd, 0.14 * hd, 0.3, SKIND, small=True)
-            elif eyes == "small":
-                self.ell(x, ey, z, 0.32 * hd, 0.42 * hd, 0.3, K, small=True)
-            elif eyes == "sharp":
-                self.ball(T(x, ey, z) * R(0, 0, side * -18) * S(0.62 * hd, 0.36 * hd, 0.3), K, small=True)
-            else:
-                big = 1.18 if eyes == "sparkle" else 1.0
-                self.ell(x, ey, z, 0.44 * hd * big, 0.64 * hd * big, 0.3, K, small=True)
-                if eyes == "sparkle":
-                    self.ell(x + 0.15 * hd, ey + 0.3 * hd, z + 0.2, 0.18, 0.2, 0.2, FOAM, small=True)
-                if eyes == "lashes":
-                    self.ball(T(x + side * 0.45 * hd, ey + 0.55 * hd, z) * R(0, 0, side * -35)
-                              * S(0.32 * hd, 0.11 * hd, 0.25), K, small=True)
-            if c["brows"] is not None:
-                col = c["brows"] if c["brows"] != "worried" else c["hair"]
-                tilt = side * 14 if c["brows"] == "worried" else side * -6
-                bz = self.face_z(hd, x, 1.25 * hd)
-                self.ball(T(x, hy + 1.25 * hd, bz) * R(0, 0, tilt) * S(0.65 * hd, 0.2 * hd, 0.3), col, small=True)
+            lr = "_l" if side < 0 else "_r"
+            z = self.face_z(hd, x, ey - hy) + 0.4
             if c["cheeks"]:
                 cx = side * 2.05 * hd
-                self.ell(cx, hy - 1.1 * hd, self.face_z(hd, cx, -1.1 * hd), 0.6 * hd, 0.33 * hd, 0.3, PINKL, small=True)
-        my = -1.65 * hd
-        mz = self.face_z(hd, 0, my)
+                self.glyph("cheek", cx, hy - 1.1 * hd, self.face_z(hd, cx, -1.1 * hd) + 0.3, PINKL)
+            part = {"sharp": "eye_sharp" + lr, "lashes": "eye_lashes" + lr}.get(eyes, "eye_" + eyes)
+            self.glyph(part, x, ey, z, K)
+            if c["brows"] is not None:
+                col = c["brows"] if c["brows"] != "worried" else c["hair"]
+                bx = side * 1.1 * hd
+                bz = self.face_z(hd, bx, 1.05 * hd) + 0.4
+                self.glyph("brow_worried" + lr if c["brows"] == "worried" else "brow", bx, hy + 1.05 * hd, bz, col)
+            if self.glasses:
+                self.glyph("glasses", x, ey, z + 0.3, K)
         mouth = c["mouth"]
-        if mouth == "open":
-            self.ell(0, hy + my, mz, 0.62 * hd, 0.42 * hd, 0.3, REDD, small=True)
-        elif mouth == "smile":
-            self.ell(0, hy + my + 0.1, mz, 0.5 * hd, 0.14 * hd, 0.3, K, small=True)
-        elif mouth == "flat":
-            self.ell(0, hy + my + 0.1, mz, 0.4 * hd, 0.09 * hd, 0.3, K, small=True)
-        self.outline = K
+        if mouth is not None:
+            my = -1.6 * hd
+            self.glyph("mouth_" + mouth, 0, hy + my, self.face_z(hd, 0, my) + 0.4, K, REDD)
 
     def draw_hat(self, c, hd, hy):
         hat = c["hat"]
@@ -419,16 +444,7 @@ class Person(Node):
                 self.shaded(True)
                 self.outline = K
             elif kind == "glasses":
-                self.outline = None
-                self.shaded(False)
-                for side in (-1, 1):
-                    x = side * 1.2 * hd
-                    z = self.face_z(hd, x, -0.25 * hd) + 0.35
-                    self.ellib(T(x, hy - 0.25 * hd, z), 2.0 * hd, 1.6 * hd, K)
-                z = self.face_z(hd, 0, -0.1) + 0.4
-                self.line(Vec3(-0.2 * hd, hy - 0.1, z), Vec3(0.2 * hd, hy - 0.1, z), K)
-                self.shaded(True)
-                self.outline = K
+                pass  # drawn with the face glyphs
             elif kind == "earrings":
                 for side in (-1, 1):
                     self.ell(side * 3.3 * hd, hy - 1.4 * hd, 0.2, 0.45, 0.45, 0.45, col, small=True)

@@ -506,11 +506,21 @@ class Game(Node):
                     # see-through when standing between the camera and the player
                     hw = getattr(node, "half_width", 0)
                     if hw:
-                        behind = 0 < node.z - pz < 70 and abs(node.x - px) < hw
-                        target = 0.25 if behind else 1.0
+                        dz, dx = node.z - pz, abs(node.x - px)
+                        if dz > 30 and dx < hw + 12:
+                            target = 0.0  # right by the camera: would fill the screen
+                        elif 0 < dz < 70 and dx < hw:
+                            target = 0.25
+                        else:
+                            target = 1.0
                         node.opacity += (target - node.opacity) * 0.25
+                        if node.opacity < 0.05:
+                            node.visible = False
         eye = self.cam_pos + self.cam_offset
-        self.camera.transform = Mat4.look_at(eye, self.cam_pos + Vec3(0, 6, 0))
+        look = self.cam_pos + Vec3(0, 6, 0)
+        self.camera.transform = Mat4.look_at(eye, look)
+        fwd = (look - eye).normalize()
+        Person.view = (eye, fwd, H / 2 / math.tan(math.radians(self.camera.fov / 2)))
         self.draw(0, 0, W, H)
         if self.hint_t:
             msg = "十字キーで あるいてみよう"
