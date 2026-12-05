@@ -6,7 +6,7 @@ import random
 import pyxel
 from pyxel.cube import Camera, Mat4, Node, Primitive, Shading, Vec3
 
-W, H = 384, 320
+W, H = 480, 400
 S = 8.0  # world units per tile
 MAP_N = 48
 GRASS_Y = 2.0
