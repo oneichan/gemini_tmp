@@ -138,6 +138,7 @@ class Person(Node):
         self.walk = 0.0
         self.idle = random.uniform(0, 6)
         self.moving = False
+        self.shadow_col = GRD
         self.outline = K
         self.place()
 
@@ -414,9 +415,7 @@ class Person(Node):
             elif kind == "stubble":
                 self.outline = None
                 self.shaded(False)
-                self.dither(0.22)
-                self.ell(0, hy - 2.2 * hd, 1.2 * hd, 2.6 * hd, 1.2 * hd, 2.2 * hd, HAIRD)
-                self.dither(1.0)
+                self.ell(0, hy - 2.25 * hd, 1.25 * hd, 2.5 * hd, 1.1 * hd, 2.15 * hd, SHADE[c["skin"]])
                 self.shaded(True)
                 self.outline = K
             elif kind == "glasses":
@@ -474,9 +473,8 @@ class Person(Node):
         self.outline = None
         self.shaded(False)
         self.depth_offset(-0.05)
-        self.dither(0.45)
-        self.elli(T(0, 0.08, 0) * R(-90, 0, 0), 7 * (0.8 + 0.2 * g), 6, K)
-        self.dither(1)
+        # solid shadow in the darker tone of the ground below (no flickery dither)
+        self.elli(T(0, 0.08, 0) * R(-90, 0, 0), 7 * (0.8 + 0.2 * g), 6, self.shadow_col)
         self.depth_offset(0)
         self.shaded(True)
         self.outline = K

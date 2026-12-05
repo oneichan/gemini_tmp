@@ -6,7 +6,7 @@ import random
 import pyxel
 from pyxel.cube import Camera, Mat4, Node, Primitive, Shading, Vec3
 
-W, H = 192, 160
+W, H = 384, 320
 S = 8.0  # world units per tile
 MAP_N = 48
 GRASS_Y = 2.0
@@ -306,6 +306,8 @@ class Shop(Static):
 from people import CHARS, Person  # noqa: E402
 
 
+GROUND_SHADOW = {T_GRASS: GRD, T_SAND: SANDD, T_PATH: DIRTD, T_PLAZA: CREAMD, T_BRIDGE: TRKD}
+
 VILLAGER_SPOTS = [  # (kind, tile, heading); 0 faces the camera
     ("haruka", (16, 35), -15), ("minato", (33, 36), 10), ("gen", (24, 15), 0),
     ("momoka", (22, 26), 0), ("rin", (23, 25), 0), ("akane", (24, 26), 0),
@@ -358,7 +360,7 @@ class Game(Node):
             self.people.append(npc)
             self.solids.append((npc.x, npc.z, 2.5))
         self.cam_pos = Vec3(self.player.x, 0, self.player.z)
-        self.cam_offset = Vec3(0, 40, 52)
+        self.cam_offset = Vec3(0, 30, 50)
         self.cull = True
         self.t = 0
         self.hint_t = 150
@@ -492,12 +494,15 @@ class Game(Node):
         p = self.player
         target = Vec3(p.x, p.y, p.z)
         self.cam_pos = self.cam_pos.lerp(target, 0.15)
+        self.player.shadow_col = GROUND_SHADOW.get(self.tile(p.x, p.z), GRD)
         if self.cull:
             cx, cz = self.cam_pos.x, self.cam_pos.z
             px, pz = self.player.x, self.player.z
             for node in self.children:
                 if node is not self.player and hasattr(node, "x"):
                     node.visible = abs(node.x - cx) < 125 and -170 < node.z - cz < 75
+                    if node.visible and hasattr(node, "shadow_col"):
+                        node.shadow_col = GROUND_SHADOW.get(self.tile(node.x, node.z), GRD)
                     # see-through when standing between the camera and the player
                     hw = getattr(node, "half_width", 0)
                     if hw:
@@ -505,7 +510,7 @@ class Game(Node):
                         target = 0.25 if behind else 1.0
                         node.opacity += (target - node.opacity) * 0.25
         eye = self.cam_pos + self.cam_offset
-        self.camera.transform = Mat4.look_at(eye, self.cam_pos + Vec3(0, 4, 0))
+        self.camera.transform = Mat4.look_at(eye, self.cam_pos + Vec3(0, 6, 0))
         self.draw(0, 0, W, H)
         if self.hint_t:
             msg = "十字キーで あるいてみよう"
