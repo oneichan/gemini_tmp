@@ -245,6 +245,7 @@ class Person(Node):
         self.idle = random.uniform(0, 6)
         self.moving = False
         self.running = False
+        self.stop_t = 99
         self.shadow_col = GRD
         self.tier = "M"
         self.cur_tier = "M"
@@ -272,6 +273,11 @@ class Person(Node):
             "shoes": c["shoes"],
         }
 
+    def phase(self):
+        """The stride's phase, eased: lingering on each footfall (legs apart)
+        and snapping through as a leg passes under the body."""
+        return self.walk + 0.27 * math.sin(2 * self.walk)
+
     def place(self):
         s = PERSON_SCALE * self.c["height"]
         m = T(self.x, self.y, self.z) * R(0, self.heading, 0)
@@ -279,7 +285,7 @@ class Person(Node):
         if self.moving and USE_TIBY:
             # lean into the walk and rock over onto the foot carrying the body
             lean = 11 if self.running else 6
-            tilt = R(lean, 0, -4.0 * math.cos(self.walk))
+            tilt = R(lean, 0, -4.0 * math.cos(self.phase()))
             m = m * tilt
             self.untilt = tilt.inverse()  # keeps the ground shadow flat
         self.transform = m * S(s, s, s)
@@ -328,19 +334,29 @@ class Person(Node):
         g, hs = c["girth"], c["head"]
         gx = 1.0 + 0.8 * (g - 1)
         if self.moving:
+            ph = self.phase()
             gait = "run" if self.running else "walk"
             n = tiby.frame_count(gait)
-            frame = "%s%d" % (gait, round(self.walk / (2 * math.pi) * n) % n)
+            frame = "%s%d" % (gait, round(ph / (2 * math.pi) * n) % n)
             # a springy bounce: up as each leg passes under the body
-            bob = abs(math.cos(self.walk)) * (1.2 if self.running else 0.8)
+            bob = abs(math.cos(ph)) * (1.2 if self.running else 0.8)
+            # squash as a foot lands, stretch as the body springs up
+            k = 0.13 if self.running else 0.09
+            sy = 1 + k / 3 - k * math.sin(ph) ** 2
+            self.stop_t = 0
         else:
             frame = "stand"
             bob = math.sin(self.idle) * 0.12
+            # coming to a stop: a little squash that springs back
+            t = self.stop_t = min(self.stop_t + 1, 99)
+            sy = 1 - 0.08 * math.exp(-t / 4) * math.cos(t * 0.75) if t < 20 else 1.0
+        sxz = 1 / math.sqrt(sy)  # keep the volume
         # hips twist a little with each stride
-        twist = R(0, 6 * math.sin(self.walk), 0) if self.moving else Mat4.IDENTITY
-        self.prim(T(0, bob, 0) * twist * S(TK * gx, TK, TK * gx) * T(0, 0, TZ), tiby.body(frame), self.slot_img)
+        twist = R(0, 6 * math.sin(self.phase()), 0) if self.moving else Mat4.IDENTITY
+        self.prim(T(0, bob, 0) * twist * S(TK * gx * sxz, TK * sy, TK * gx * sxz) * T(0, 0, TZ),
+                  tiby.body(frame), self.slot_img)
         nx, ny, nz = tiby.neck()
-        neck_y = bob + ny * TK
+        neck_y = bob + ny * TK * sy
         hk = TK * hs
         self.neck_gy, self.hk = neck_y, hk
         self.shaded(False)  # faces evenly lit, like a painted doll
