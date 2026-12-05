@@ -113,6 +113,92 @@ def build_sphere(rings, segs):
     return prim
 
 
+# Head: a sphere reshaped into a chibi skull. The face is a fairly flat
+# plane, the lower head narrows toward the jaw, and the back is fuller.
+FACE_FLAT = 0.55  # unit-sphere depth where the flat face plane begins
+FACE_SQUASH = 0.45  # how much of the sphere's bulge is left in front of it
+
+
+def jaw(v):
+    """Narrowing of the lower head at height v (-1 chin .. 1 crown)."""
+    t = (-v) ** 1.6 if v < 0 else 0.0
+    return 1 - 0.16 * t, 1 - 0.10 * t
+
+
+def head_shape(u, v, w):
+    jx, jz = jaw(v)
+    u *= jx
+    if w > 0:
+        w *= jz
+    if w > FACE_FLAT:
+        w = FACE_FLAT + (w - FACE_FLAT) * FACE_SQUASH
+    elif w < 0:
+        w *= 1.06
+    return u, v, w
+
+
+def head_front(u, v):
+    """Depth of the face surface at (u, v), unit head coordinates."""
+    jx, jz = jaw(v)
+    u /= jx
+    w = math.sqrt(max(0.0, 1 - u * u - v * v)) * jz
+    if w > FACE_FLAT:
+        w = FACE_FLAT + (w - FACE_FLAT) * FACE_SQUASH
+    return w
+
+
+# Torso: a lathe with a rounded-box cross-section, so the chest has a front
+# and sides and the shoulders a line, instead of one egg.
+TORSO_PROFILE = [  # (height -1 hip .. 1 neck, radius)
+    (-1.0, 0.0), (-0.97, 0.55), (-0.86, 0.86), (-0.6, 0.97), (-0.15, 0.95),
+    (0.3, 0.97), (0.58, 0.95), (0.78, 0.84), (0.92, 0.62), (0.985, 0.32), (1.0, 0.0),
+]
+TORSO_BOX = 2.8  # superellipse power: 2 is round, higher is boxier
+
+
+def torso_radius(v):
+    for (v0, r0), (v1, r1) in zip(TORSO_PROFILE, TORSO_PROFILE[1:]):
+        if v <= v1:
+            t = (v - v0) / (v1 - v0)
+            return r0 + (r1 - r0) * t
+    return 0.0
+
+
+def torso_dir(ang):
+    """Unit rounded-box cross-section point (x, z) at angle ang from +x."""
+    c, s = math.cos(ang), math.sin(ang)
+    e = 2 / TORSO_BOX
+    return math.copysign(abs(c) ** e, c), math.copysign(abs(s) ** e, s)
+
+
+def build_lathe(rows, segs, point):
+    pos, idx = [], []
+    for i in range(rows + 1):
+        for j in range(segs):
+            pos += point(i / rows, 2 * math.pi * j / segs)
+    for i in range(rows):
+        for j in range(segs):
+            a, b = i * segs + j, i * segs + (j + 1) % segs
+            c, d = a + segs, b + segs
+            idx += [a, b, d, a, d, c]
+    prim = Primitive(Primitive.MODE_TRIANGLES, pos, idx)
+    prim.compute_normals()
+    return prim
+
+
+def head_point(t, b):
+    a = math.pi * t
+    u, v, w = math.sin(a) * math.cos(b), math.cos(a), math.sin(a) * math.sin(b)
+    return list(head_shape(u, v, w))
+
+
+def torso_point(t, b):
+    v = 1 - 2 * t
+    r = torso_radius(v)
+    x, z = torso_dir(b)
+    return [x * r, v, z * r]
+
+
 PRIMS = {}
 
 
@@ -121,6 +207,8 @@ def prims():
         PRIMS["ball"] = build_sphere(6, 9)
         PRIMS["bead"] = build_sphere(3, 6)
         PRIMS["capsule"] = Primitive.capsule(1.0, 0.5)
+        PRIMS["head"] = build_lathe(9, 16, head_point)
+        PRIMS["torso"] = build_lathe(12, 16, torso_point)
     return PRIMS
 
 
@@ -186,8 +274,8 @@ class Person(Node):
         hip = leg_len + bob
         rx, ry, rz = 2.35 * g, 2.5, 2.0 * g
         by = hip + 2.0
-        sh_y = by + 1.55
-        sh_x = rx * 0.86 + 0.2
+        sh_y = by + ry * 0.56
+        sh_x = rx * 0.96
         hy = by + 2.2 + 3.1 * hd
         self.dims = (rx, ry, rz, by, hy)
 
@@ -219,14 +307,14 @@ class Person(Node):
     # body -----------------------------------------------------------------
     def draw_body(self, c, rx, ry, rz, by, hip):
         kind = c["bottom_kind"]
-        self.ell(0, by, 0, rx, ry, rz, c["top"])
+        self.prim(T(0, by, 0) * S(rx, ry, rz), PRIMS["torso"], c["top"])
         if c["pattern"] is not None:
-            self.spots(0, by, 0, rx, ry, rz, c["pattern"], rows=(-0.45, 0.25))
+            self.spots(0, by, 0, rx, ry, rz, c["pattern"], rows=(-0.45, 0.25), torso=True)
         if kind == "pants" or kind == "monpe" or kind == "shorts":
             self.ell(0, hip + 0.6, 0, rx * 0.98, 1.2, rz * 0.98, c["bottom"])
         elif kind == "overalls":
             self.ell(0, hip + 0.6, 0, rx * 0.98, 1.25, rz * 0.98, c["bottom"])
-            self.ell(0, by - 0.2, rz * 0.35, rx * 0.72, ry * 0.8, rz * 0.7, c["bottom"])
+            self.prim(T(0, by - 0.45, 0) * S(rx * 0.7, ry * 0.75, rz * 1.04), PRIMS["torso"], c["bottom"])
             for side in (-1, 1):
                 self.ell(side * rx * 0.5, by + 1.4, rz * 0.2, 0.45, 1.2, rz * 0.85, c["bottom"], small=True)
         elif kind == "skirt":
@@ -242,15 +330,21 @@ class Person(Node):
         if c["bottom_pattern"] is not None and kind == "monpe":
             self.spots(0, hip + 0.6, 0, rx, 1.2, rz, c["bottom_pattern"], rows=(0.0,))
 
-    def spots(self, x, y, z, rx, ry, rz, col, rows):
-        """Little print motifs (flowers, dots) spread over an ellipsoid surface."""
+    def spots(self, x, y, z, rx, ry, rz, col, rows, torso=False):
+        """Little print motifs (flowers, dots) spread over an ellipsoid (or
+        the torso) surface."""
         self.outline = None
         self.shaded(False)
         for k, v in enumerate(rows):
             for a in range(-150, 180, 50):
                 ang = math.radians(a + k * 25)
-                cv = math.sqrt(max(0.0, 1 - v * v))
-                px, pz = math.sin(ang) * rx * cv, math.cos(ang) * rz * cv
+                if torso:
+                    dx, dz = torso_dir(math.pi / 2 - ang)
+                    r = torso_radius(v)
+                    px, pz = dx * rx * r, dz * rz * r
+                else:
+                    cv = math.sqrt(max(0.0, 1 - v * v))
+                    px, pz = math.sin(ang) * rx * cv, math.cos(ang) * rz * cv
                 self.ell(x + px * 1.02, y + v * ry, z + pz * 1.02, 0.48, 0.48, 0.48, col, small=True)
         self.shaded(True)
         self.outline = K
@@ -265,10 +359,13 @@ class Person(Node):
             if mic and side == 1:
                 arm = T(side * sh_x, sh_y, 0) * R(-95, 0, -10)
             else:
-                arm = T(side * sh_x, sh_y, 0) * R(sw * sgn, 0, side * -12)
+                arm = T(side * sh_x, sh_y, 0) * R(sw * sgn, 0, side * -9)
             arm_col = c["top"] if sleeves == "long" else c["skin"]
             if lower is not None:
                 arm_col = lower
+            # round shoulder joint that the arm hangs from, sunk into the torso
+            shoulder = c["skin"] if sleeves == "none" else c["top"]
+            self.ell(0, 0, 0, thick * 1.02, thick * 1.02, thick * 1.02, shoulder, arm)
             self.caps(arm * T(0, -1.15, 0) * S(thick, 1.0, thick), arm_col)
             if sleeves in ("short", "puff"):
                 r = 1.05 if sleeves == "puff" else 0.85
@@ -282,29 +379,33 @@ class Person(Node):
 
     # head -----------------------------------------------------------------
     def face_z(self, hd, x, dy):
-        u = 1 - (x / (3.4 * hd)) ** 2 - (dy / (3.2 * hd)) ** 2
-        return 3.3 * hd * math.sqrt(max(0.0, u)) - 0.12
+        return 3.3 * hd * head_front(x / (3.4 * hd), dy / (3.2 * hd)) - 0.12
 
     def draw_head(self, c, hd, hy):
         hair, style = c["hair"], c["hair_style"]
         self.shaded(False)  # faces evenly lit, like a painted doll
-        self.ell(0, hy, 0, 3.4 * hd, 3.2 * hd, 3.3 * hd, c["skin"])
+        self.prim(T(0, hy, 0) * S(3.4 * hd, 3.2 * hd, 3.3 * hd), PRIMS["head"], c["skin"])
         self.shaded(True)
-        # hair behind / around the head
+        # hair: a shell of the same skull shape, set a little up and back so
+        # the flat face shows in front of it, plus a fringe over the brow
+        def shell(dy, dz, sx, sy, sz):
+            self.prim(T(0, hy + dy * hd, dz * hd) * S(sx * hd, sy * hd, sz * hd), PRIMS["head"], hair)
+
         if style == "long" or style == "straight":
             self.ell(0, hy - 2.0 * hd, -1.6 * hd, 3.3 * hd, 3.3 * hd, 2.0 * hd, hair)
         if style == "bob" or style == "straight":
-            self.ell(0, hy - 0.8 * hd, -0.55 * hd, 3.8 * hd, 2.5 * hd, 3.4 * hd, hair)
+            shell(-0.4, -0.55, 3.75, 3.0, 3.2)
         if style == "bald":
-            self.ell(0, hy - 0.3 * hd, -0.45 * hd, 3.55 * hd, 1.5 * hd, 3.45 * hd, hair)
-        elif style == "perm":
-            for a in range(0, 360, 45):
-                r = math.radians(a)
-                self.ell(math.cos(r) * 2.6 * hd, hy + 1.6 * hd + math.sin(r * 2) * 0.3,
-                         math.sin(r) * 2.4 * hd - 0.5, 1.5 * hd, 1.4 * hd, 1.5 * hd, hair)
-            self.ell(0, hy + 0.9 * hd, -0.45 * hd, 3.55 * hd, 3.0 * hd, 3.45 * hd, hair)
+            shell(-0.4, -0.75, 3.55, 1.6, 3.45)
         else:
-            self.ell(0, hy + 0.65 * hd, -0.4 * hd, 3.6 * hd, 3.3 * hd, 3.55 * hd, hair)
+            shell(0.4, -0.6, 3.6, 3.35, 3.55)
+            if style == "perm":
+                for a in range(0, 360, 45):
+                    r = math.radians(a)
+                    self.ell(math.cos(r) * 2.6 * hd, hy + 1.9 * hd + math.sin(r * 2) * 0.3,
+                             math.sin(r) * 2.2 * hd - 0.3, 1.5 * hd, 1.4 * hd, 1.5 * hd, hair)
+            else:
+                self.fringe(c, hd, hy, hair)
         if style == "bun":
             self.ell(0, hy + 3.4 * hd, -1.3 * hd, 1.4 * hd, 1.3 * hd, 1.4 * hd, hair)
         elif style == "lowtail":
@@ -325,6 +426,15 @@ class Person(Node):
         if style == "bangs":
             self.ell(0.6 * hd, hy + 1.1 * hd, 1.9 * hd, 3.0 * hd, 1.6 * hd, 1.6 * hd, hair)
         self.draw_hat(c, hd, hy)
+
+    def fringe(self, c, hd, hy, hair):
+        """Bangs lying on the brow and locks down the sides, framing the face."""
+        fy = 1.6 * hd
+        fz = 3.3 * hd * head_front(0, fy / (3.2 * hd))
+        self.ell(0, hy + fy, fz - 0.6 * hd, 3.35 * hd, 1.15 * hd, 1.0 * hd, hair)
+        if c["hair_style"] not in ("spiky", "messy"):
+            for side in (-1, 1):
+                self.ell(side * 2.9 * hd, hy + 0.5 * hd, 0.8 * hd, 0.7 * hd, 1.6 * hd, 1.3 * hd, hair)
 
     def face_tier(self, hd, hy):
         """S, M or L: which pixel-art face fits the head's size on screen."""
@@ -402,7 +512,7 @@ class Person(Node):
             if c["brows"] is not None:
                 col = c["brows"] if c["brows"] != "worried" else c["hair"]
                 part = "brow_worried" + lr if c["brows"] == "worried" else "brow"
-                self.glyph(part, side * 1.1 * hd, hy + 1.05 * hd, col)
+                self.glyph(part, side * 1.1 * hd, hy + 0.6 * hd, col)
             if self.glasses:
                 self.glyph("glasses", x, ey, K)
         if c["mouth"] is not None:
@@ -430,9 +540,10 @@ class Person(Node):
             self.ell(0, hy + 1.3 * hd, -0.3 * hd, 3.75 * hd, 0.7 * hd, 3.7 * hd, col)
             self.ell(0, hy + 1.4 * hd, -3.7 * hd, 0.8, 0.7, 0.7, col, small=True)
         elif kind == "scarf":
-            self.ell(0, hy + 1.0 * hd, -0.5 * hd, 3.8 * hd, 3.0 * hd, 3.7 * hd, col)
-            self.ell(0, hy - 0.4 * hd, -3.6 * hd, 1.0, 0.8, 0.8, col, small=True)
-            self.spots(0, hy + 1.0 * hd, -0.5 * hd, 3.8 * hd, 3.0 * hd, 3.7 * hd, FOAM, rows=(0.45,))
+            # head-shaped, like the hair, so the flat face shows in front
+            self.prim(T(0, hy + 1.0 * hd, -0.85 * hd) * S(3.8 * hd, 3.0 * hd, 3.75 * hd), PRIMS["head"], col)
+            self.ell(0, hy - 0.4 * hd, -3.9 * hd, 1.0, 0.8, 0.8, col, small=True)
+            self.spots(0, hy + 1.0 * hd, -0.85 * hd, 3.8 * hd, 3.0 * hd, 3.75 * hd, FOAM, rows=(0.45,))
 
     # accessories -------------------------------------------------------
     def draw_acc(self, c, rx, ry, rz, by, hy, hd, sh_x, sh_y):

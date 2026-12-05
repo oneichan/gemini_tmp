@@ -44,7 +44,7 @@ if len(sys.argv) > 2 and sys.argv[2] == "turn":
         g.hint_t = 0
         g.player.visible = False
         cx, cz = 23 * 8 + 4, 27 * 8 + 4
-        heads = [0, 25, 40, 55, 70, 90]
+        heads = [0, 30, 60, 90, 135, 180]
         shown = [g.player] if kind == "player" else [n for n in g.people if n.kind == kind][:1]
         for n in g.people:
             n.visible = False
