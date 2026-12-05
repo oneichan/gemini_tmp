@@ -39,13 +39,13 @@ if len(sys.argv) > 2 and sys.argv[2] == "cast":
 if len(sys.argv) > 2 and sys.argv[2] == "turn":
     # one character turning away from the camera step by step, close up and far
     from pyxel.cube import Vec3
-    def turn(g, kind, zoom):
+    def turn(g, kind, zoom, height=18):
         g.cull = False
         g.hint_t = 0
         g.player.visible = False
         cx, cz = 23 * 8 + 4, 27 * 8 + 4
-        heads = [0, 20, 35, 50, 65, 80]
-        shown = [n for n in g.people if n.kind == kind][:1]
+        heads = [0, 25, 40, 55, 70, 90]
+        shown = [g.player] if kind == "player" else [n for n in g.people if n.kind == kind][:1]
         for n in g.people:
             n.visible = False
         # reuse villagers of the same look by retyping a few people
@@ -58,9 +58,10 @@ if len(sys.argv) > 2 and sys.argv[2] == "turn":
             n.place()
         g.player.x, g.player.z, g.player.y = cx, cz, 2.0
         g.cam_pos = Vec3(cx, 2.0, cz)
-        g.cam_offset = Vec3(0, 18, zoom)
-    KINDS = [("momoka", 34), ("toru", 34), ("hina", 60)]
-    ACTIONS = {10 + 10 * i: (lambda k, z: lambda g: turn(g, k, z))(k, z) for i, (k, z) in enumerate(KINDS)}
+        g.cam_offset = Vec3(0, height, zoom)
+    # last one: the normal game camera, looking at the player's own look
+    KINDS = [("momoka", 34, 18), ("toru", 34, 18), ("hina", 60, 18), ("player", 50, 30)]
+    ACTIONS = {10 + 10 * i: (lambda k, z, h: lambda g: turn(g, k, z, h))(k, z, h) for i, (k, z, h) in enumerate(KINDS)}
     SHOTS = {18 + 10 * i: f"turn{i + 1}" for i in range(len(KINDS))}
     END = 10 + 10 * len(KINDS) + 2
 if len(sys.argv) > 2 and sys.argv[2] == "people":

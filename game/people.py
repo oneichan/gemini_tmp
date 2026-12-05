@@ -330,12 +330,14 @@ class Person(Node):
         """S, M or L: which pixel-art face fits the head's size on screen."""
         view = Person.view
         if view is None:
+            self.r_px = 16.0
             return "M"
         eye, fwd, focal = view
         s = PERSON_SCALE * self.c["height"]
         depth = ((self.x - eye.x) * fwd.x + (self.y + hy * s - eye.y) * fwd.y
                  + (self.z - eye.z) * fwd.z)
         r = focal * 3.3 * hd * s / max(depth, 1.0)
+        self.r_px = r
         # hysteresis so a face never flips size back and forth
         bounds = {"S": (0, 10.5), "M": (9.5, 15.5), "L": (14.5, 999)}
         lo, hi = bounds[self.tier]
@@ -346,23 +348,27 @@ class Person(Node):
         return self.tier
 
     def glyph(self, part, x, y, col, col2=None):
-        """Stamp a face part on the head surface at local (x, y). Parts seen
-        at an angle use a narrower drawing, and ones turned too far away are
-        skipped, so nothing sticks out past the edge of the head."""
+        """Stamp a face part on the head surface at local (x, y)."""
         hd, hy = self.face_hd, self.face_hy
         z = self.face_z(hd, x, y - hy) + 0.12  # on the surface itself
         tier = self.cur_tier
+        a, b, w = GLYPHS[(part, tier)]
         cam = self.cam_local
         if cam is not None:
-            # how squarely this spot faces the camera, seen from above
-            nx, nz = x / (3.4 * hd) ** 2, z / (3.3 * hd) ** 2
-            vx, vz = cam.x - x, cam.z - z
-            f = (nx * vx + nz * vz) / (math.hypot(nx, nz) * math.hypot(vx, vz) + 1e-9)
-            if f < 0.55:
+            # Seen from the camera, how far is this spot from the middle of
+            # the head, in screen pixels? As the head turns, parts drift
+            # toward the outline: switch to the narrow drawing, and drop the
+            # part before any of its pixels would reach the edge.
+            if x * cam.x + z * cam.z <= 0:
                 return
-            if f < 0.85:
-                tier += "n"
-        a, b = GLYPHS[(part, tier)]
+            d = math.hypot(cam.x, cam.z)
+            side = abs(x * cam.z - z * cam.x) / d / (3.4 * hd) * self.r_px
+            edge = min(0.55 * self.r_px,
+                       0.9 * self.r_px * math.sqrt(max(0.0, 1 - ((y - hy) / (3.2 * hd)) ** 2)) - 3)
+            if side + w / 2 > edge or side > 0.38 * self.r_px:
+                a, b, w = GLYPHS[(part, tier + "n")]
+                if side + w / 2 > edge:
+                    return
         pos = Vec3(x, y, z)
         self.text(pos, a, col, font=face_font())
         if b is not None:
@@ -373,10 +379,17 @@ class Person(Node):
         sizes, so faces stay crisp however the camera moves."""
         self.cur_tier = self.face_tier(hd, hy)
         self.face_hd, self.face_hy = hd, hy
-        self.cam_local = None if Person.view is None else Person.view[0].to_local(self.transform)
+        # direction toward the camera in this person's own frame, taken along
+        # the view axis (not toward the lens) so a face turned to the camera
+        # shows both eyes wherever it stands on screen
+        self.cam_local = None
+        if Person.view is not None:
+            fwd = Person.view[1]
+            far = Vec3(self.x - fwd.x * 1000, self.y - fwd.y * 1000, self.z - fwd.z * 1000)
+            self.cam_local = far.to_local(self.transform)
         # pull the stamps a little toward the camera so the curved head
         # around each one never hides some of its pixels
-        self.depth_offset(-0.5)
+        self.depth_offset(-2.5)
         eyes = c["eyes"]
         ex, ey = 1.15 * hd, hy - 0.25 * hd
         for side in (-1, 1):
