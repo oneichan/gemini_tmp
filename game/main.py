@@ -13,69 +13,10 @@ GRASS_Y = 2.0
 SAND_Y = 0.0
 WATER_Y = -1.2
 FLOOR_Y = -5.0
-PERSON_SCALE = 0.72
+HOUSE_SCALE = 1.45
+PINE_SCALE = 1.45
 
-# ---------------------------------------------------------------- palette
-# 64 colors arranged as material ramps (light / base / shadow / deep), so
-# shaded faces use a real darker tone instead of dithering. Clothing hues get
-# full ramps too, ready for customization.
-RAMPS = [
-    # name: colors from light to dark
-    ("K", [0x2B2238]),
-    ("sea", [0xF4FBF6, 0x7FD3DD, 0x3E92CC, 0x255F9A, 0x1B4A80]),
-    ("sand", [0xFAEBC0, 0xEED49A, 0xC9A66E, 0xA8844F]),
-    ("green", [0xA8DA6C, 0x6FBF57, 0x45944A, 0x2C6B43, 0x1E4A33]),
-    ("wood", [0xD9AE72, 0xB88B55, 0x9A6440, 0x5F3C2C]),
-    ("skin", [0xFFE0C4, 0xF8CFAA, 0xDDA07E]),
-    ("skin2", [0xC98A5E, 0x9C6440]),
-    ("wall", [0xFFFBEF, 0xF6EDD6, 0xD5C3A4]),
-    ("stone", [0xD3D7DC, 0xA7AEB6, 0x6E7484, 0x474B5A]),
-    ("red", [0xF08A78, 0xE2543F, 0xA8363A]),
-    ("orange", [0xF8C27A, 0xF29B38, 0xC06A26]),
-    ("yellow", [0xFBE89A, 0xF6D44E, 0xC9A032]),
-    ("teal", [0x9BE3CF, 0x3FB39A, 0x267C6E]),
-    ("blue", [0x9DB8F0, 0x4F7ED0, 0x34529A, 0x2F3F78]),
-    ("purple", [0xC2A6E8, 0x8D66C8, 0x5E4497]),
-    ("pink", [0xFBC6D6, 0xF39BB8, 0xC86A8C]),
-    ("hair", [0x9A6A48, 0x6E4630, 0x4A2E22]),
-    ("blond", [0xE8C070, 0xB88E48]),
-    ("black", [0x4A4058, 0x3A2F42]),
-    ("extra", [0xFFB38A, 0xBFE6F5, 0x2A3F66, 0x9ED84A]),
-]
-PALETTE = [c for _, cols in RAMPS for c in cols]
-NCOL = len(PALETTE)
-assert NCOL == 64, NCOL
-(K,
- FOAM, SHAL, SEA, DSEA, DDSEA,
- SANDL, SAND, SANDD, SANDDD,
- GRL, GR, GRD, LEAF, LEAFD,
- DIRT, DIRTD, TRK, TRKD,
- SKINL, SKIN, SKIND, SKIN2, SKIN2D,
- CREAML, CREAM, CREAMD,
- GRYL, GRY, GRYD, GRYDD,
- REDL, RED, REDD,
- ORGL, ORG, ORGD,
- YELL, YEL, YELD,
- TEALL, TEAL, TEALD,
- BLUEL, BLUE, BLUED, NAVY,
- PURPL, PURP, PURPD,
- PINKL, PINK, PINKD,
- HAIRL, HAIR, HAIRD,
- BLOND, BLONDD,
- SOFTK, HAIRK,
- PEACH, SKY, NIGHT, LIME) = range(NCOL)
-ROOF, PAPER = RED, FOAM
-# color -> its shadow tone: the next darker color in its ramp
-SHADE = {K: K}
-_i = 0
-for _name, _cols in RAMPS:
-    for _j in range(len(_cols)):
-        SHADE[_i + _j] = _i + min(_j + 1, len(_cols) - 1)
-    _i += len(_cols)
-SHADE.update({TRKD: K, LEAFD: K, HAIRK: K, GRYDD: K, NAVY: K, PURPD: NAVY,
-              REDD: TRKD, ORGD: TRKD, YELD: ORGD, PINKD: REDD, SKIND: SKIN2,
-              SKIN2D: TRKD, CREAMD: SANDDD, BLONDD: HAIRD, HAIRD: K, SOFTK: HAIRK,
-              PEACH: ORG, SKY: SHAL, NIGHT: K, LIME: GR, TEALD: LEAF, BLUED: NAVY, SANDDD: TRK})
+from palette import *  # noqa: F401,F403
 
 # --------------------------------------------------------------- map
 T_DEEP, T_SEA, T_SHORE, T_SAND, T_GRASS, T_PATH, T_BRIDGE, T_PLAZA, T_RIVER = range(9)
@@ -264,10 +205,12 @@ def T(x, y, z):
 class Static(Node):
     """Base for scenery placed on the ground at (x, z)."""
 
-    def __init__(self, x, z, y):
+    def __init__(self, x, z, y, scale=1.0):
         super().__init__()
-        self.transform = T(x, y, z)
+        self.transform = T(x, y, z) * Mat4.from_scale(Vec3(scale, scale, scale))
         self.outline = K
+        self.x, self.z = x, z
+        self.half_width = 0
 
 
 class Tree(Static):
@@ -275,8 +218,9 @@ class Tree(Static):
         super().__init__(x, z, y)
         r = random.Random(seed)
         self.fruit = fruit
+        self.half_width = 9
         self.lean = r.uniform(-4, 4)
-        self.size = r.uniform(1.15, 1.35)
+        self.size = r.uniform(1.5, 1.75)
 
     def on_draw(self):
         s = self.size
@@ -293,7 +237,8 @@ class Pine(Static):
     cone = None
 
     def __init__(self, x, z, y):
-        super().__init__(x, z, y)
+        super().__init__(x, z, y, PINE_SCALE)
+        self.half_width = 8
         if Pine.cone is None:
             Pine.cone = build_cone(1, 1)
 
@@ -324,8 +269,8 @@ class Flower(Static):
 class House(Static):
     roof_prim = None
 
-    def __init__(self, x, z, y, roof):
-        super().__init__(x, z, y)
+    def __init__(self, x, z, y, roof, scale=1.0):
+        super().__init__(x, z, y, scale)
         self.roof = roof
         if House.roof_prim is None:
             House.roof_prim = build_roof(1, 1, 1)
@@ -335,8 +280,8 @@ class House(Static):
         self.box(T(0, 0.6, 0), Vec3(21, 1.2, 17), SANDD)
         self.prim(T(0, 12, 0) * Mat4.from_scale(Vec3(24, 8, 20)), House.roof_prim, self.roof)
         self.box(T(6, 17, -2), Vec3(2.5, 6, 2.5), GRYD)
-        self.box(T(0, 4, 8.1), Vec3(4.5, 8, 0.6), TRK)
-        self.box(T(1.4, 4, 8.5), Vec3(0.6, 0.6, 0.4), YEL)
+        self.box(T(0, 5, 8.1), Vec3(5, 10, 0.6), TRK)
+        self.box(T(1.6, 5, 8.5), Vec3(0.6, 0.6, 0.4), YEL)
         for wx in (-6.5, 6.5):
             self.box(T(wx, 7, 8.1), Vec3(4, 3.6, 0.5), SHAL)
             self.box(T(wx, 4.7, 8.4), Vec3(4.6, 0.8, 1.2), PINK if self.roof != PINK else RED)
@@ -358,98 +303,18 @@ class Shop(Static):
             self.sphere(Vec3(-6 + i * 4, 6.8, 8.3), 1.2, c)
 
 
-# --------------------------------------------------------------- people
-CHARS = {
-    # skin, hair, hair style, shirt, bottom, skirt?, hat
-    "player": (SKIN, HAIR, "short", BLUE, NAVY, False, RED),
-    "haruka": (SKIN, ORG, "long", PINK, CREAM, True, None),
-    "minato": (SKIN2, HAIRK, "short", TEAL, SANDD, False, None),
-    "gen": (SKIN, GRYL, "short", GRD, TRK, False, DIRT),
-}
-SPHERE = None
-CAPSULE = None
+from people import CHARS, Person  # noqa: E402
 
 
-def ellipsoid(node, x, y, z, sx, sy, sz, col, base=None):
-    """Draw a sphere stretched to radii (sx, sy, sz), optionally inside a parent matrix."""
-    m = T(x, y, z) * Mat4.from_scale(Vec3(sx, sy, sz))
-    node.prim(m if base is None else base * m, SPHERE, col)
-
-
-class Person(Node):
-    def __init__(self, kind, x, z, heading=0.0):
-        super().__init__()
-        global SPHERE, CAPSULE
-        if SPHERE is None:
-            SPHERE, CAPSULE = Primitive.sphere(1.0), Primitive.capsule(1.0, 0.5)
-        self.kind = kind
-        self.spec = CHARS[kind]
-        self.x, self.z = x, z
-        self.y = GRASS_Y
-        self.heading = heading
-        self.walk = 0.0
-        self.idle = random.uniform(0, 6)
-        self.moving = False
-        self.outline = K
-        self.place()
-
-    def place(self):
-        self.transform = (T(self.x, self.y, self.z) * Mat4.from_euler(Vec3(0, self.heading, 0))
-                          * Mat4.from_scale(Vec3(PERSON_SCALE, PERSON_SCALE, PERSON_SCALE)))
-
-    def on_update(self):
-        self.idle += 0.08
-
-    def on_draw(self):
-        skin, hair, style, shirt, bottom, skirt, hat = self.spec
-        sw = math.sin(self.walk) * (34 if self.moving else 0)
-        bob = abs(math.cos(self.walk)) * 0.5 if self.moving else math.sin(self.idle) * 0.15
-        # legs and shoes (pivot at hip)
-        for side, sgn in ((-1, 1), (1, -1)):
-            leg = T(side * 1.05, 3.4 + bob, 0) * Mat4.from_euler(Vec3(sw * sgn, 0, 0))
-            self.prim(leg * T(0, -1.2, 0) * Mat4.from_scale(Vec3(1.5, 1.2, 1.5)), CAPSULE,
-                      skin if skirt else bottom)
-            ellipsoid(self, 0, -2.6, 0.35, 0.95, 0.6, 1.25, SOFTK, leg)
-        # body
-        ellipsoid(self, 0, 5.5 + bob, 0, 2.35, 2.5, 2.0, shirt)
-        if skirt:
-            ellipsoid(self, 0, 4.0 + bob, 0, 2.8, 1.5, 2.4, bottom)
-        else:
-            ellipsoid(self, 0, 4.0 + bob, 0, 2.3, 1.2, 1.95, bottom)
-        # arms (pivot at shoulder) and round hands
-        for side, sgn in ((-1, -1), (1, 1)):
-            arm = T(side * 2.3, 6.9 + bob, 0) * Mat4.from_euler(Vec3(sw * sgn, 0, side * -14))
-            self.prim(arm * T(0, -1.1, 0) * Mat4.from_scale(Vec3(1.15, 1.0, 1.15)), CAPSULE, shirt)
-            ellipsoid(self, 0, -2.3, 0, 0.75, 0.75, 0.75, skin, arm)
-        # head: big round chibi head with a hair cap slightly behind it
-        hy = 10.9 + bob
-        self.shaded(False)  # keep faces evenly lit, like a painted doll
-        ellipsoid(self, 0, hy, 0, 3.4, 3.2, 3.3, skin)
-        self.shaded(True)
-        ellipsoid(self, 0, hy + 0.65, -0.4, 3.6, 3.3, 3.55, hair)
-        if style == "long":
-            ellipsoid(self, 0, hy - 2.0, -1.6, 3.3, 3.2, 2.0, hair)
-        elif style == "bun":
-            ellipsoid(self, 0, hy + 3.5, -1.3, 1.4, 1.3, 1.4, hair)
-        # face (no outline on the small parts)
-        self.outline = None
-        for side in (-1, 1):
-            ellipsoid(self, side * 1.15, hy - 0.25, 3.0, 0.42, 0.62, 0.3, K)
-            ellipsoid(self, side * 2.05, hy - 1.1, 2.45, 0.6, 0.35, 0.3, PINKL)
-        self.outline = K
-        if hat is not None:
-            ellipsoid(self, 0, hy + 2.2, -0.35, 3.7, 1.9, 3.7, hat)
-            ellipsoid(self, 0, hy + 1.25, 2.7, 2.6, 0.32, 1.8, hat)
-        # blob shadow
-        self.outline = None
-        self.shaded(False)
-        self.depth_offset(-0.05)
-        self.dither(0.45)
-        self.elli(T(0, 0.08, 0) * Mat4.from_euler(Vec3(-90, 0, 0)), 7, 6, K)
-        self.dither(1)
-        self.depth_offset(0)
-        self.shaded(True)
-        self.outline = K
+VILLAGER_SPOTS = [  # (kind, tile, heading); 0 faces the camera
+    ("haruka", (16, 35), -15), ("minato", (33, 36), 10), ("gen", (24, 15), 0),
+    ("momoka", (22, 26), 0), ("rin", (23, 25), 0), ("akane", (24, 26), 0),
+    ("nani", (19, 38), 20), ("kai", (21, 39), -10),
+    ("toru", (35, 29), -30), ("reiko", (13, 25), 25),
+    ("shiori", (28, 29), 10), ("kenta", (29, 30), -20),
+    ("tome", (21, 10), 15), ("takeshi", (23, 9), 0), ("midori", (29, 12), -10),
+    ("hayato", (31, 14), -40), ("hina", (22, 12), 10),
+]
 
 
 # --------------------------------------------------------------- game
@@ -483,18 +348,31 @@ class Game(Node):
         self.build_world()
 
         hx, hy = HOUSES[0][1], HOUSES[0][2]
-        self.player = Person("player", hx * S + S / 2, hy * S + 30)
+        self.player = Person("player", hx * S + S / 2, hy * S + 34, y=GRASS_Y)
         self.add_child(self.player)
-        # villagers stand in front of their homes for now
-        for kind, (_, hx, hy) in zip(("haruka", "minato", "gen"), HOUSES[1:]):
-            npc = Person(kind, hx * S + S / 2 + 9, hy * S + S / 2 + 16, heading=-15)
+        self.people = []
+        for kind, (tx, ty), heading in VILLAGER_SPOTS:
+            x, z = self.find_spot(tx * S + S / 2, ty * S + S / 2)
+            npc = Person(kind, x, z, y=tile_height(self.tile(x, z)), heading=heading)
             self.add_child(npc)
+            self.people.append(npc)
             self.solids.append((npc.x, npc.z, 2.5))
         self.cam_pos = Vec3(self.player.x, 0, self.player.z)
         self.cam_offset = Vec3(0, 40, 52)
+        self.cull = True
         self.t = 0
         self.hint_t = 150
         pyxel.run(self.update_game, self.draw_game)
+
+    def find_spot(self, x, z):
+        """Nearest walkable, unblocked point to (x, z)."""
+        for r in range(0, 60, 2):
+            for k in range(max(1, r * 2)):
+                a = k * 2 * math.pi / max(1, r * 2)
+                px, pz = x + math.cos(a) * r, z + math.sin(a) * r
+                if all(not self.blocked(px + dx, pz + dz) for dx, dz in ((0, 0), (4, 0), (-4, 0), (0, 4), (0, -4))):
+                    return px, pz
+        return x, z
 
     def tile(self, x, z):
         tx, tz = int(x // S), int(z // S)
@@ -506,11 +384,17 @@ class Game(Node):
         rnd = random.Random(11)
         for roof, hx, hy in HOUSES:
             x, z = hx * S + S / 2, hy * S + S / 2
-            self.add_child(House(x, z, GRASS_Y, roof))
-            self.solids.append(("box", x - 11, z - 9, x + 11, z + 9))
+            house = House(x, z, GRASS_Y, roof, scale=HOUSE_SCALE)
+            house.half_width = 13 * HOUSE_SCALE
+            self.add_child(house)
+            hw, hd = 11 * HOUSE_SCALE, 9 * HOUSE_SCALE
+            self.solids.append(("box", x - hw, z - hd, x + hw, z + hd))
         x, z = SHOP[0] * S + S / 2, SHOP[1] * S + S / 2
-        self.add_child(Shop(x, z, GRASS_Y))
-        self.solids.append(("box", x - 13, z - 9, x + 13, z + 10))
+        shop = Shop(x, z, GRASS_Y, scale=HOUSE_SCALE)
+        shop.half_width = 14 * HOUSE_SCALE
+        self.add_child(shop)
+        hw, hd = 13 * HOUSE_SCALE, 9.5 * HOUSE_SCALE
+        self.solids.append(("box", x - hw, z - hd, x + hw, z + hd))
 
         def free(x, z, r):
             for s in self.solids:
@@ -530,7 +414,7 @@ class Game(Node):
         while placed < 32 and tries < 4000:
             tries += 1
             x, z = rnd.uniform(0, MAP_N * S), rnd.uniform(0, MAP_N * S)
-            if not free(x, z, 9):
+            if not free(x, z, 11):
                 continue
             if fruits:
                 self.add_child(Tree(x, z, GRASS_Y, fruits.pop(), seed=placed))
@@ -538,7 +422,7 @@ class Game(Node):
                 self.add_child(Tree(x, z, GRASS_Y, None, seed=placed))
             else:
                 self.add_child(Pine(x, z, GRASS_Y))
-            self.solids.append((x, z, 3.6))
+            self.solids.append((x, z, 4.6))
             placed += 1
         for _ in range(6):
             for _ in range(200):
@@ -608,6 +492,18 @@ class Game(Node):
         p = self.player
         target = Vec3(p.x, p.y, p.z)
         self.cam_pos = self.cam_pos.lerp(target, 0.15)
+        if self.cull:
+            cx, cz = self.cam_pos.x, self.cam_pos.z
+            px, pz = self.player.x, self.player.z
+            for node in self.children:
+                if node is not self.player and hasattr(node, "x"):
+                    node.visible = abs(node.x - cx) < 125 and -170 < node.z - cz < 75
+                    # see-through when standing between the camera and the player
+                    hw = getattr(node, "half_width", 0)
+                    if hw:
+                        behind = 0 < node.z - pz < 70 and abs(node.x - px) < hw
+                        target = 0.25 if behind else 1.0
+                        node.opacity += (target - node.opacity) * 0.25
         eye = self.cam_pos + self.cam_offset
         self.camera.transform = Mat4.look_at(eye, self.cam_pos + Vec3(0, 4, 0))
         self.draw(0, 0, W, H)

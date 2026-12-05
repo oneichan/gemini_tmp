@@ -15,6 +15,27 @@ SCRIPT = [  # (start, end, keys)
 SHOTS = {5: "title", 60: "start", 200: "walk"}
 END = 210
 ACTIONS = {}
+if len(sys.argv) > 2 and sys.argv[2] == "cast":
+    from pyxel.cube import Vec3
+    GROUPS = [["nani", "kai", "toru", "reiko"], ["shiori", "kenta", "haruka", "minato", "gen"],
+              ["tome", "takeshi", "midori", "hayato", "hina"], ["momoka", "rin", "akane"]]
+    def lineup(g, names, zoom):
+        g.cull = False
+        g.hint_t = 0
+        g.player.visible = False
+        cx, cz = 23 * 8 + 4, 27 * 8 + 4
+        for n in g.people:
+            n.visible = n.kind in names
+            if n.visible:
+                i = names.index(n.kind)
+                n.x, n.z, n.y, n.heading = cx + (i - (len(names) - 1) / 2) * 9, cz, 2.0, 0
+                n.place()
+        g.player.x, g.player.z, g.player.y = cx, cz, 2.0
+        g.cam_pos = Vec3(cx, 2.0, cz)
+        g.cam_offset = Vec3(0, 10, zoom)
+    ACTIONS = {10 + 10 * i: (lambda names: lambda g: lineup(g, names, 30 + 4 * len(names)))(grp) for i, grp in enumerate(GROUPS)}
+    SHOTS = {18 + 10 * i: f"cast{i + 1}" for i in range(len(GROUPS))}
+    END = 10 + 10 * len(GROUPS) + 2
 if len(sys.argv) > 2 and sys.argv[2] == "people":
     SCRIPT = [(5, 8, {pyxel.KEY_DOWN})]
     def go(g, kind):
