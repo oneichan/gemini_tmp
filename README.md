@@ -29,3 +29,7 @@ In `game_2d/` you can also shake fruit trees and pick up the fruit, pull weeds, 
 
 `xvfb-run -a python3 tools/shots.py OUT_DIR [walk3d|cast|turn|interact]` plays scripted input with no visible window and saves screenshots.
 `python3 tools/make_face_font.py` rebuilds the pixel-art face parts (`game/assets/face.bdf`, drawn with `Node.text` so eyes and mouths stay pixel-exact in 3D).
+
+## Credits
+
+- Character base body: [Tiby 3D rigged model](https://opengameart.org/content/tiby-3d-rigged-model) by PINKCANNON, CC0 1.0. `tools/bake_tiby.py` bakes its poses into `game/assets/tiby.json`; each islander recolors it and adds their own hair, clothes and pixel-art face.

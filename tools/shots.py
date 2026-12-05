@@ -53,6 +53,8 @@ if len(sys.argv) > 2 and sys.argv[2] == "turn":
         for i, (n, h) in enumerate(zip(crowd, heads)):
             n.kind, n.c = kind, shown[0].c if shown else n.c
             n.glasses = any(a == "glasses" for a in n.c["acc"])
+            if hasattr(n, "slot_img"):
+                n.slot_img = shown[0].slot_img
             n.visible = True
             n.x, n.z, n.y, n.heading = cx + (i - 2.5) * 10, cz, 2.0, h
             n.place()

@@ -13,7 +13,12 @@ apart cleanly into one rigid piece per bone. For each bone this writes:
 The game recolors those per-triangle colors into its own palette and
 animates the pieces itself, so the output is plain data.
 
-Usage: python3 tools/import_glb.py MODEL.glb [TEXTURE.png] > out.json
+Smoothly skinned models are first put in their rest pose (each vertex
+blended by its weights) and each triangle then goes to the bone most of its
+vertices follow; --groups merges bones into larger rigid parts (say upper
+arm, forearm and hand into one arm).
+
+Usage: python3 tools/import_glb.py MODEL.glb [--texture T.png] [--groups G.json] > out.json
 """
 
 import json
@@ -102,64 +107,112 @@ def read_png(path):
     return w, h, rows
 
 
+def local_matrix(node):
+    import numpy as np
+    if "matrix" in node:
+        return np.array(node["matrix"], dtype=float).reshape(4, 4).T  # glTF is column-major
+    m = np.eye(4)
+    t = node.get("translation", [0, 0, 0])
+    x, y, z, w = node.get("rotation", [0, 0, 0, 1])
+    sx, sy, sz = node.get("scale", [1, 1, 1])
+    r = np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ])
+    m[:3, :3] = r * [sx, sy, sz]
+    m[:3, 3] = t
+    return m
+
+
 def node_globals(doc):
-    """Rest-pose global translation of every node (rotations are identity in
-    the models this is meant for; scale is ignored)."""
+    """Rest-pose global matrix of every node, and each node's parent."""
     parents = {}
     for i, n in enumerate(doc["nodes"]):
         for c in n.get("children", []):
             parents[c] = i
-    out = {}
-    for i in range(len(doc["nodes"])):
-        x = y = z = 0.0
-        k = i
-        while k is not None:
-            t = doc["nodes"][k].get("translation", [0, 0, 0])
-            x, y, z = x + t[0], y + t[1], z + t[2]
-            k = parents.get(k)
-        out[i] = (x, y, z)
-    return out, parents
+    cache = {}
+
+    def glob(i):
+        if i not in cache:
+            m = local_matrix(doc["nodes"][i])
+            cache[i] = glob(parents[i]) @ m if i in parents else m
+        return cache[i]
+
+    return {i: glob(i) for i in range(len(doc["nodes"]))}, parents
 
 
 def main():
-    glb = sys.argv[1]
-    doc, binary = read_glb(glb)
-    tex = sys.argv[2] if len(sys.argv) > 2 else None
-    if tex is None and doc.get("images"):
-        tex = str(Path(glb).parent / doc["images"][0]["uri"])
-    tw, th, texels = read_png(tex)
-    gpos, parents = node_globals(doc)
+    import argparse
+    import numpy as np
+    ap = argparse.ArgumentParser()
+    ap.add_argument("glb")
+    ap.add_argument("--texture", help="base color texture (else per-triangle UVs are kept)")
+    ap.add_argument("--groups", help="JSON {part: [bone names]} to merge bones into rigid parts")
+    ap.add_argument("--scale", type=float, default=1.0)
+    args = ap.parse_args()
+
+    doc, binary = read_glb(args.glb)
+    texels = None
+    if args.texture:
+        tw, th, texels = read_png(args.texture)
+    gm, parents = node_globals(doc)
     names = [n.get("name", f"node{i}") for i, n in enumerate(doc["nodes"])]
+    group_of = {}
+    if args.groups:
+        for part, bones in json.loads(Path(args.groups).read_text()).items():
+            for bone in bones:
+                group_of[bone] = part
+    mats = [m.get("name", f"mat{i}") for i, m in enumerate(doc.get("materials", []))]
 
     parts = {}
     for node in doc["nodes"]:
         if "mesh" not in node or "skin" not in node:
             continue
-        joints = doc["skins"][node["skin"]]["joints"]
+        skin = doc["skins"][node["skin"]]
+        joints = skin["joints"]
+        ibm = accessor(doc, binary, skin["inverseBindMatrices"])
+        # rest pose: global joint matrix times inverse bind matrix
+        jm = [gm[j] @ np.array(ibm[k], dtype=float).reshape(4, 4).T for k, j in enumerate(joints)]
         for prim in doc["meshes"][node["mesh"]]["primitives"]:
             attr = prim["attributes"]
             P = accessor(doc, binary, attr["POSITION"])
-            UV = accessor(doc, binary, attr["TEXCOORD_0"])
+            UV = accessor(doc, binary, attr["TEXCOORD_0"]) if "TEXCOORD_0" in attr else None
             J = accessor(doc, binary, attr["JOINTS_0"])
             W = accessor(doc, binary, attr["WEIGHTS_0"])
             I = accessor(doc, binary, prim["indices"])
-            # the bone with the largest weight owns the vertex
-            bone = [joints[J[v][max(range(4), key=lambda k: W[v][k])]] for v in range(len(P))]
+            mat = mats[prim["material"]] if "material" in prim else ""
+            rest, bone = [], []
+            for v in range(len(P)):
+                p = np.array([*P[v], 1.0])
+                q = sum(W[v][k] * (jm[J[v][k]] @ p) for k in range(4) if W[v][k] > 0)
+                rest.append([round(float(x) * args.scale, 4) for x in q[:3]])
+                # the bone with the largest weight owns the vertex
+                bone.append(joints[J[v][max(range(4), key=lambda k: W[v][k])]])
             for t in range(0, len(I), 3):
-                a, b, c = I[t], I[t + 1], I[t + 2]
-                owner = bone[a]
-                part = parts.setdefault(names[owner], {"pivot": gpos[owner], "parent": names[parents[owner]] if owner in parents else None,
-                                                       "pos": [], "tri": [], "rgb": []})
+                tri = I[t:t + 3]
+                owners = [bone[v] for v in tri]
+                owner = max(set(owners), key=owners.count)
+                key = group_of.get(names[owner], names[owner])
+                if key not in parts:
+                    piv = gm[owner][:3, 3] * args.scale
+                    parts[key] = {"pivot": [round(float(x), 4) for x in piv], "pos": [], "tri": [],
+                                  "uv": [], "mat": [], "rgb": []}
+                part = parts[key]
                 ids = []
-                for v in (a, b, c):
-                    part["pos"].append([round(x, 5) for x in P[v]])
+                for v in tri:
+                    part["pos"].append(rest[v])
                     ids.append(len(part["pos"]) - 1)
                 part["tri"].append(ids)
-                u = (UV[a][0] + UV[b][0] + UV[c][0]) / 3
-                v = (UV[a][1] + UV[b][1] + UV[c][1]) / 3
-                x = min(tw - 1, max(0, int(u * tw)))
-                y = min(th - 1, max(0, int(v * th)))
-                part["rgb"].append("%02x%02x%02x" % texels[y][x])
+                part["mat"].append(mat)
+                if UV is not None:
+                    u = sum(UV[v][0] for v in tri) / 3
+                    w = sum(UV[v][1] for v in tri) / 3
+                    part["uv"].append([round(u, 4), round(w, 4)])
+                    if texels is not None:
+                        x = min(tw - 1, max(0, int(u * tw)))
+                        y = min(th - 1, max(0, int(w * th)))
+                        part["rgb"].append("%02x%02x%02x" % texels[y][x])
     json.dump(parts, sys.stdout)
 
 

@@ -11,10 +11,16 @@ import pyxel
 from pyxel.cube import Mat4, Node, Primitive, Vec3
 
 from face_glyphs import GLYPHS
+import tiby
 
 from palette import *  # noqa: F401,F403
 
 PERSON_SCALE = 0.72
+USE_TIBY = True  # the Tiby base body (CC0); False = the old ball-and-capsule build
+TK = 2.0  # Tiby model units -> person units
+TZ = 0.187  # shifts Tiby so the neck (and torso) sits on the person's axis
+# where the pixel-art face goes on Tiby's head, in Tiby units from the neck
+TFACE = dict(eye=(0.42, 1.0), brow=(0.42, 1.38), cheek=(0.72, 0.72), mouth=0.5)
 _FACE_FONT = []
 
 
@@ -243,7 +249,26 @@ class Person(Node):
         self.cur_tier = "M"
         self.glasses = any(a == "glasses" or (isinstance(a, tuple) and a[0] == "glasses") for a in self.c["acc"])
         self.outline = K
+        if USE_TIBY:
+            self.slot_img = tiby.slot_image(self.slot_colors())
         self.place()
+
+    def slot_colors(self):
+        """Colors for each part of the Tiby body, from this person's clothes."""
+        c = self.c
+        kind, sleeves = c["bottom_kind"], c["sleeves"]
+        covers = next((a[1] for a in c["acc"] if isinstance(a, tuple) and a[0] == "armcovers"), None)
+        legs = kind in ("pants", "monpe", "overalls")
+        return {
+            "skin": c["skin"],
+            "hair": c["hair"],
+            "top": c["top"],
+            "sleeve": c["skin"] if sleeves == "none" else c["top"],
+            "forearm": covers or (c["top"] if sleeves == "long" else c["skin"]),
+            "bottom": c["bottom"] if legs or kind == "shorts" else c["skin"],
+            "shin": c["shoes"] if c["boots"] else (c["bottom"] if legs else c["skin"]),
+            "shoes": c["shoes"],
+        }
 
     def place(self):
         s = PERSON_SCALE * self.c["height"]
@@ -264,6 +289,8 @@ class Person(Node):
         self.prim(m, PRIMS["capsule"], col)
 
     def on_draw(self):
+        if USE_TIBY:
+            return self.draw_tiby()
         c = self.c
         g, hd, lg = c["girth"], c["head"], c["legs"]
         moving = self.moving
@@ -285,6 +312,99 @@ class Person(Node):
         self.draw_head(c, hd, hy)
         self.draw_acc(c, rx, ry, rz, by, hy, hd, sh_x, sh_y)
         self.draw_shadow(g)
+
+    def draw_tiby(self):
+        c = self.c
+        g, hs = c["girth"], c["head"]
+        gx = 1.0 + 0.8 * (g - 1)
+        if self.moving:
+            n = tiby.walk_frames()
+            frame = "walk%d" % (round(self.walk / (2 * math.pi) * n) % n)
+            bob = abs(math.cos(self.walk)) * 0.35
+        else:
+            frame = "stand"
+            bob = math.sin(self.idle) * 0.12
+        self.prim(T(0, bob, 0) * S(TK * gx, TK, TK * gx) * T(0, 0, TZ), tiby.body(frame), self.slot_img)
+        nx, ny, nz = tiby.neck()
+        neck_y = bob + ny * TK
+        hk = TK * hs
+        self.neck_gy, self.hk = neck_y, hk
+        self.shaded(False)  # faces evenly lit, like a painted doll
+        self.prim(T(0, neck_y, 0) * S(hk, hk, hk), tiby.head(), self.slot_img)
+        self.shaded(True)
+
+        # body measurements in the old build's terms, for clothes and extras
+        rx, ry, rz = 0.72 * TK * gx, 1.0 * TK, 0.55 * TK * gx
+        hip = 1.9 * TK + bob
+        by = hip + ry
+        sh_x, sh_y = 0.7 * TK * gx, 3.6 * TK + bob
+        hd = 1.3 * hk / 3.6  # Tiby's hair matched to the old hair shell
+        hy = neck_y + 2.7 * hk - 3.75 * hd
+        self.dims = (rx, ry, rz, by, hy)
+        self.draw_clothes(c, rx, ry, rz, by, hip)
+        self.draw_hair_extras(c, hd, hy)
+        self.draw_tiby_face(c)
+        self.draw_hat(c, hd, hy)
+        self.draw_acc(c, rx, ry, rz, by, hy, hd, sh_x, sh_y)
+        self.draw_shadow(g)
+
+    def draw_clothes(self, c, rx, ry, rz, by, hip):
+        kind = c["bottom_kind"]
+        if c["pattern"] is not None:
+            self.spots(0, by, 0, rx, ry, rz, c["pattern"], rows=(-0.45, 0.25))
+        if kind == "overalls":
+            front = rz  # the chest surface
+            self.box(T(0, by - 0.5, front - 0.25), Vec3(rx * 1.1, ry * 1.0, 0.5), c["bottom"])
+            for side in (-1, 1):
+                self.box(T(side * rx * 0.45, by + 0.9, 0), Vec3(0.4, 1.4, rz * 2.05), c["bottom"])
+        elif kind == "skirt":
+            self.ell(0, hip, 0, rx * 1.35, 1.3, rz * 1.6, c["bottom"])
+        elif kind == "frill":
+            self.ell(0, hip - 0.5, 0, rx * 1.6, 0.6, rz * 2.0, c["frill"])
+            self.ell(0, hip, 0, rx * 1.45, 1.1, rz * 1.8, c["bottom"])
+        elif kind == "dress":
+            self.ell(0, hip - 0.6, 0, rx * 1.4, 2.3, rz * 1.75, c["bottom"])
+            if c["bottom_pattern"] is not None:
+                self.spots(0, hip - 0.6, 0, rx * 1.4, 2.3, rz * 1.75, c["bottom_pattern"], rows=(-0.35, 0.3))
+
+    def draw_hair_extras(self, c, hd, hy):
+        hair, style = c["hair"], c["hair_style"]
+        if style in ("long", "straight"):
+            self.ell(0, hy - 2.0 * hd, -1.6 * hd, 3.3 * hd, 3.3 * hd, 2.0 * hd, hair)
+        elif style == "perm":
+            for a in range(0, 360, 45):
+                r = math.radians(a)
+                self.ell(math.cos(r) * 2.8 * hd, hy + 2.0 * hd + math.sin(r * 2) * 0.3,
+                         math.sin(r) * 2.6 * hd - 0.3, 1.5 * hd, 1.4 * hd, 1.5 * hd, hair)
+        elif style == "bun":
+            self.ell(0, hy + 3.4 * hd, -1.6 * hd, 1.4 * hd, 1.3 * hd, 1.4 * hd, hair)
+        elif style == "lowtail":
+            self.ell(0, hy - 1.8 * hd, -3.6 * hd, 1.1, 2.2, 1.1, hair)
+        elif style == "hightail":
+            self.ell(0, hy + 2.6 * hd, -3.2 * hd, 1.3, 1.1, 1.3, hair)
+            self.ell(0, hy + 0.2 * hd, -4.2 * hd, 1.2, 2.8, 1.2, hair)
+        elif style == "twintails":
+            for side in (-1, 1):
+                self.ell(side * 3.9 * hd, hy - 0.9 * hd, -0.9 * hd, 1.2, 2.6, 1.2, hair)
+        elif style == "messy":
+            for dx, dz, sz in ((-1.8, 0.8, 1.2), (1.2, 1.2, 1.1), (0.2, -1.6, 1.3), (2.4, -0.6, 1.0), (-2.6, -1.0, 1.0)):
+                self.ell(dx * hd, hy + 3.2 * hd, dz * hd, sz * hd, 1.0 * hd, sz * hd, hair)
+        elif style == "spiky":
+            for dx, dz in ((-1.6, 0.9), (0.2, 1.4), (1.8, 0.6), (-0.8, -1.4), (1.2, -1.2)):
+                self.ell(dx * hd, hy + 3.5 * hd, dz * hd, 0.9 * hd, 1.4 * hd, 0.9 * hd, hair)
+
+    def draw_tiby_face(self, c):
+        """The pixel-art face, placed on Tiby's face surface."""
+        hk, ny = self.hk, self.neck_gy
+        hd = 1.15 * hk / 3.4  # head half-width = 3.4 hd, as in the old build
+        hy = ny + 1.25 * hk
+        lay = {
+            "eye": (TFACE["eye"][0] * hk, ny + TFACE["eye"][1] * hk),
+            "brow": (TFACE["brow"][0] * hk, ny + TFACE["brow"][1] * hk),
+            "cheek": (TFACE["cheek"][0] * hk, ny + TFACE["cheek"][1] * hk),
+            "mouth": (0, ny + TFACE["mouth"] * hk),
+        }
+        self.draw_face(c, hd, hy, lay)
 
     # legs ---------------------------------------------------------------
     def draw_legs(self, c, g, leg_len, hip, sw):
@@ -379,6 +499,10 @@ class Person(Node):
 
     # head -----------------------------------------------------------------
     def face_z(self, hd, x, dy):
+        if USE_TIBY:
+            hk = self.hk
+            y = dy + self.face_hy - self.neck_gy
+            return hk * tiby.face_z(x / hk, y / hk) - 0.12
         return 3.3 * hd * head_front(x / (3.4 * hd), dy / (3.2 * hd)) - 0.12
 
     def draw_head(self, c, hd, hy):
@@ -473,9 +597,17 @@ class Person(Node):
                 return
             d = math.hypot(cam.x, cam.z)
             side = abs(x * cam.z - z * cam.x) / d / (3.4 * hd) * self.r_px
-            edge = min(0.55 * self.r_px,
-                       0.9 * self.r_px * math.sqrt(max(0.0, 1 - ((y - hy) / (3.2 * hd)) ** 2)) - 3)
-            if side + w / 2 > edge or side > 0.38 * self.r_px:
+            if USE_TIBY:
+                # Tiby's head is deeper than it is wide: seen at an angle its
+                # outline widens, so the far eye stays on the face longer
+                round_ = math.sqrt(max(0.0, 1 - ((y - hy) / (1.45 * self.hk)) ** 2))
+                edge = 0.9 * self.r_px * round_ * (abs(cam.z) + 1.2 * abs(cam.x)) / d - (4 if part.startswith("mouth") else 2)
+                turned = abs(cam.x) / d > 0.45
+            else:
+                edge = min(0.55 * self.r_px,
+                           0.9 * self.r_px * math.sqrt(max(0.0, 1 - ((y - hy) / (3.2 * hd)) ** 2)) - 3)
+                turned = side > 0.38 * self.r_px
+            if side + w / 2 > edge or turned:
                 a, b, w = GLYPHS[(part, tier + "n")]
                 if side + w / 2 > edge:
                     return
@@ -484,7 +616,7 @@ class Person(Node):
         if b is not None:
             self.text(pos, b, FOAM if col2 is None else col2, font=face_font())
 
-    def draw_face(self, c, hd, hy):
+    def draw_face(self, c, hd, hy, lay=None):
         """Eyes, brows, cheeks and mouth are pixel-art glyphs at fixed pixel
         sizes, so faces stay crisp however the camera moves."""
         self.cur_tier = self.face_tier(hd, hy)
@@ -501,22 +633,25 @@ class Person(Node):
         # around each one never hides some of its pixels
         self.depth_offset(-2.5)
         eyes = c["eyes"]
-        ex, ey = 1.15 * hd, hy - 0.25 * hd
+        if lay is None:
+            lay = {"eye": (1.15 * hd, hy - 0.25 * hd), "brow": (1.1 * hd, hy + 0.6 * hd),
+                   "cheek": (2.05 * hd, hy - 1.1 * hd), "mouth": (0, hy - 1.6 * hd)}
+        ex, ey = lay["eye"]
         for side in (-1, 1):
             x = side * ex
             lr = "_l" if side < 0 else "_r"
             if c["cheeks"]:
-                self.glyph("cheek", side * 2.05 * hd, hy - 1.1 * hd, PINKL)
+                self.glyph("cheek", side * lay["cheek"][0], lay["cheek"][1], PINKL)
             part = {"sharp": "eye_sharp" + lr, "lashes": "eye_lashes" + lr}.get(eyes, "eye_" + eyes)
             self.glyph(part, x, ey, K)
             if c["brows"] is not None:
                 col = c["brows"] if c["brows"] != "worried" else c["hair"]
                 part = "brow_worried" + lr if c["brows"] == "worried" else "brow"
-                self.glyph(part, side * 1.1 * hd, hy + 0.6 * hd, col)
+                self.glyph(part, side * lay["brow"][0], lay["brow"][1], col)
             if self.glasses:
                 self.glyph("glasses", x, ey, K)
         if c["mouth"] is not None:
-            self.glyph("mouth_" + c["mouth"], 0, hy - 1.6 * hd, K, REDD)
+            self.glyph("mouth_" + c["mouth"], 0, lay["mouth"][1], K, REDD)
         self.depth_offset(0)
 
     def draw_hat(self, c, hd, hy):
