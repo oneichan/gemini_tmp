@@ -345,8 +345,24 @@ class Person(Node):
             self.tier = "M" if self.tier == "S" else "L"
         return self.tier
 
-    def glyph(self, part, x, y, z, col, col2=None):
-        a, b = GLYPHS[(part, self.cur_tier)]
+    def glyph(self, part, x, y, col, col2=None):
+        """Stamp a face part on the head surface at local (x, y). Parts seen
+        at an angle use a narrower drawing, and ones turned too far away are
+        skipped, so nothing sticks out past the edge of the head."""
+        hd, hy = self.face_hd, self.face_hy
+        z = self.face_z(hd, x, y - hy) + 0.12  # on the surface itself
+        tier = self.cur_tier
+        cam = self.cam_local
+        if cam is not None:
+            # how squarely this spot faces the camera, seen from above
+            nx, nz = x / (3.4 * hd) ** 2, z / (3.3 * hd) ** 2
+            vx, vz = cam.x - x, cam.z - z
+            f = (nx * vx + nz * vz) / (math.hypot(nx, nz) * math.hypot(vx, vz) + 1e-9)
+            if f < 0.55:
+                return
+            if f < 0.85:
+                tier += "n"
+        a, b = GLYPHS[(part, tier)]
         pos = Vec3(x, y, z)
         self.text(pos, a, col, font=face_font())
         if b is not None:
@@ -356,28 +372,29 @@ class Person(Node):
         """Eyes, brows, cheeks and mouth are pixel-art glyphs at fixed pixel
         sizes, so faces stay crisp however the camera moves."""
         self.cur_tier = self.face_tier(hd, hy)
+        self.face_hd, self.face_hy = hd, hy
+        self.cam_local = None if Person.view is None else Person.view[0].to_local(self.transform)
+        # pull the stamps a little toward the camera so the curved head
+        # around each one never hides some of its pixels
+        self.depth_offset(-0.5)
         eyes = c["eyes"]
         ex, ey = 1.15 * hd, hy - 0.25 * hd
         for side in (-1, 1):
             x = side * ex
             lr = "_l" if side < 0 else "_r"
-            z = self.face_z(hd, x, ey - hy) + 0.4
             if c["cheeks"]:
-                cx = side * 2.05 * hd
-                self.glyph("cheek", cx, hy - 1.1 * hd, self.face_z(hd, cx, -1.1 * hd) + 0.3, PINKL)
+                self.glyph("cheek", side * 2.05 * hd, hy - 1.1 * hd, PINKL)
             part = {"sharp": "eye_sharp" + lr, "lashes": "eye_lashes" + lr}.get(eyes, "eye_" + eyes)
-            self.glyph(part, x, ey, z, K)
+            self.glyph(part, x, ey, K)
             if c["brows"] is not None:
                 col = c["brows"] if c["brows"] != "worried" else c["hair"]
-                bx = side * 1.1 * hd
-                bz = self.face_z(hd, bx, 1.05 * hd) + 0.4
-                self.glyph("brow_worried" + lr if c["brows"] == "worried" else "brow", bx, hy + 1.05 * hd, bz, col)
+                part = "brow_worried" + lr if c["brows"] == "worried" else "brow"
+                self.glyph(part, side * 1.1 * hd, hy + 1.05 * hd, col)
             if self.glasses:
-                self.glyph("glasses", x, ey, z + 0.3, K)
-        mouth = c["mouth"]
-        if mouth is not None:
-            my = -1.6 * hd
-            self.glyph("mouth_" + mouth, 0, hy + my, self.face_z(hd, 0, my) + 0.4, K, REDD)
+                self.glyph("glasses", x, ey, K)
+        if c["mouth"] is not None:
+            self.glyph("mouth_" + c["mouth"], 0, hy - 1.6 * hd, K, REDD)
+        self.depth_offset(0)
 
     def draw_hat(self, c, hd, hy):
         hat = c["hat"]

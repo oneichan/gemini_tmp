@@ -36,6 +36,33 @@ if len(sys.argv) > 2 and sys.argv[2] == "cast":
     ACTIONS = {10 + 10 * i: (lambda names: lambda g: lineup(g, names, 30 + 4 * len(names)))(grp) for i, grp in enumerate(GROUPS)}
     SHOTS = {18 + 10 * i: f"cast{i + 1}" for i in range(len(GROUPS))}
     END = 10 + 10 * len(GROUPS) + 2
+if len(sys.argv) > 2 and sys.argv[2] == "turn":
+    # one character turning away from the camera step by step, close up and far
+    from pyxel.cube import Vec3
+    def turn(g, kind, zoom):
+        g.cull = False
+        g.hint_t = 0
+        g.player.visible = False
+        cx, cz = 23 * 8 + 4, 27 * 8 + 4
+        heads = [0, 20, 35, 50, 65, 80]
+        shown = [n for n in g.people if n.kind == kind][:1]
+        for n in g.people:
+            n.visible = False
+        # reuse villagers of the same look by retyping a few people
+        crowd = g.people[:len(heads)]
+        for i, (n, h) in enumerate(zip(crowd, heads)):
+            n.kind, n.c = kind, shown[0].c if shown else n.c
+            n.glasses = any(a == "glasses" for a in n.c["acc"])
+            n.visible = True
+            n.x, n.z, n.y, n.heading = cx + (i - 2.5) * 10, cz, 2.0, h
+            n.place()
+        g.player.x, g.player.z, g.player.y = cx, cz, 2.0
+        g.cam_pos = Vec3(cx, 2.0, cz)
+        g.cam_offset = Vec3(0, 18, zoom)
+    KINDS = [("momoka", 34), ("toru", 34), ("hina", 60)]
+    ACTIONS = {10 + 10 * i: (lambda k, z: lambda g: turn(g, k, z))(k, z) for i, (k, z) in enumerate(KINDS)}
+    SHOTS = {18 + 10 * i: f"turn{i + 1}" for i in range(len(KINDS))}
+    END = 10 + 10 * len(KINDS) + 2
 if len(sys.argv) > 2 and sys.argv[2] == "people":
     SCRIPT = [(5, 8, {pyxel.KEY_DOWN})]
     def go(g, kind):

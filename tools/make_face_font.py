@@ -3,7 +3,8 @@
 pyxel.cube's Node.text draws glyphs at a fixed pixel size at a projected 3D
 point (with depth testing), so drawing eyes and mouths as glyphs keeps every
 face pixel-exact however the camera moves. Each part comes in three sizes
-(S, M, L), picked from how big the head is on screen.
+(S, M, L), picked from how big the head is on screen, plus a narrower
+"n" version of each (Sn, Mn, Ln) for parts seen at an angle.
 
 In the art, X is the main color and o a second color (eye highlight, inside
 of an open mouth); both layers share one box so they line up. A part named
@@ -111,6 +112,20 @@ def glyph(name, art, layer):
     return name, w, h, xoff, yoff, rows
 
 
+def narrow(art, keep_edges=False):
+    """A part seen at an angle: about 60% as wide."""
+    w = len(art[0])
+    nw = max(1, round(w * 0.6))
+    if nw == w:
+        nw = max(1, w - 1)
+    if keep_edges and nw > 1:
+        cols = [round(i * (w - 1) / (nw - 1)) for i in range(nw)]
+    else:
+        start = (w - nw + 1) // 2
+        cols = list(range(start, start + nw))
+    return ["".join(line[c] for c in cols) for line in art]
+
+
 def main():
     glyphs = []
     table = {}
@@ -120,13 +135,16 @@ def main():
             mirrored = {t: [line[::-1] for line in art] for t, art in tiers.items()}
             variants = [(name, tiers), (name[:-2] + "_r", mirrored)]
         for vname, vt in variants:
+            vt = dict(vt)
+            for tier in list(vt):
+                vt[tier + "n"] = narrow(vt[tier], keep_edges=vname == "glasses")
             for tier, art in vt.items():
                 w = len(art[0])
                 assert all(len(line) == w for line in art), (vname, tier)
                 entry = []
                 for layer in "Xo":
                     if any(layer in line for line in art):
-                        code = 0x21 + len(glyphs)
+                        code = 0x4E00 + len(glyphs)  # plain CJK code points, no control chars
                         glyphs.append((code, glyph(f"{vname}_{tier}_{layer}", art, layer)))
                         entry.append(chr(code))
                     else:
