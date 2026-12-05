@@ -250,6 +250,7 @@ class Person(Node):
         self.glasses = any(a == "glasses" or (isinstance(a, tuple) and a[0] == "glasses") for a in self.c["acc"])
         self.outline = K
         if USE_TIBY:
+            tiby.preload()
             self.slot_img = tiby.slot_image(self.slot_colors())
         self.place()
 

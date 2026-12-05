@@ -54,6 +54,13 @@ def body(frame):
 BANGS_Y = 1.5  # Tiby's fringe is cut off below this height so both eyes show
 
 
+def preload():
+    """Build every pose up front, so the first steps never wait for one."""
+    for k in data()["body"]["frames"]:
+        body(k)
+    head()
+
+
 def head():
     if "head" not in SHAPES:
         h = data()["head"]

@@ -34,7 +34,7 @@ SCALE = 0.01  # the FBX is in centimetres
 SLOTS = ["skin", "hair", "top", "sleeve", "forearm", "bottom", "shin", "shoes"]
 HEAD_BONES = {"Neck", "Head", "Head_end"}
 HANG = 68  # degrees the arms are lowered from the model's T-like pose
-WALK_FRAMES = 8
+WALK_FRAMES = 24  # one pose per game frame or so, for a smooth walk
 
 
 def rot(axis, deg):
