@@ -4,7 +4,7 @@ import math
 import random
 
 import pyxel
-from pyxel.cube import Camera, Mat4, Node, Primitive, Shading, Vec3
+from pyxel.cube import Camera, Mat4, Node, Shading, Vec3
 
 W, H = 480, 400
 S = 8.0  # world units per tile
@@ -98,30 +98,8 @@ def tile_height(t):
 
 
 # --------------------------------------------------------- mesh building
-class MeshBuilder:
-    """Collects flat-colored quads into one Primitive (colors come from a palette strip)."""
-
-    def __init__(self):
-        self.pos, self.idx, self.uv = [], [], []
-
-    def quad(self, a, b, c, d, col):
-        n = len(self.pos) // 3
-        for p in (a, b, c, d):
-            self.pos += [p[0], p[1], p[2]]
-            self.uv += [(col + 0.5) / NCOL, 0.5]
-        self.idx += [n, n + 1, n + 2, n, n + 2, n + 3]
-
-    def tri(self, a, b, c, col):
-        n = len(self.pos) // 3
-        for p in (a, b, c):
-            self.pos += [p[0], p[1], p[2]]
-            self.uv += [(col + 0.5) / NCOL, 0.5]
-        self.idx += [n, n + 1, n + 2]
-
-    def build(self):
-        prim = Primitive(Primitive.MODE_TRIANGLES, self.pos, self.idx, uvs=self.uv)
-        prim.compute_normals()
-        return prim
+import scenery  # noqa: E402
+from scenery import House, MeshBuilder, Pine, Rock, Shop, Tree, Flower  # noqa: E402
 
 
 def build_terrain(grid):
@@ -175,132 +153,8 @@ def build_terrain(grid):
     return mb.build()
 
 
-def build_cone(radius, height, sides=7):
-    mb = MeshBuilder()
-    pts = [(math.cos(i * 2 * math.pi / sides) * radius, 0, math.sin(i * 2 * math.pi / sides) * radius)
-           for i in range(sides)]
-    for i in range(sides):
-        a, b = pts[i], pts[(i + 1) % sides]
-        mb.tri(a, (0, height, 0), b, 0)
-        mb.tri(b, (0, 0, 0), a, 0)
-    return mb.build()
-
-
-def build_roof(w, d, h):
-    """Gable roof prism, ridge along x."""
-    mb = MeshBuilder()
-    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
-    mb.quad((x0, 0, z1), (x1, 0, z1), (x1, h, 0), (x0, h, 0), 0)
-    mb.quad((x1, 0, z0), (x0, 0, z0), (x0, h, 0), (x1, h, 0), 0)
-    mb.tri((x0, 0, z0), (x0, 0, z1), (x0, h, 0), 0)
-    mb.tri((x1, 0, z1), (x1, 0, z0), (x1, h, 0), 0)
-    return mb.build()
-
-
 def T(x, y, z):
     return Mat4.from_translation(Vec3(x, y, z))
-
-
-# --------------------------------------------------------------- scenery
-class Static(Node):
-    """Base for scenery placed on the ground at (x, z)."""
-
-    def __init__(self, x, z, y, scale=1.0):
-        super().__init__()
-        self.transform = T(x, y, z) * Mat4.from_scale(Vec3(scale, scale, scale))
-        self.outline = K
-        self.x, self.z = x, z
-        self.half_width = 0
-
-
-class Tree(Static):
-    def __init__(self, x, z, y, fruit=None, seed=0):
-        super().__init__(x, z, y)
-        r = random.Random(seed)
-        self.fruit = fruit
-        self.half_width = 9
-        self.lean = r.uniform(-4, 4)
-        self.size = r.uniform(1.5, 1.75)
-
-    def on_draw(self):
-        s = self.size
-        self.box(T(0, 3 * s, 0), Vec3(2.2, 6 * s, 2.2), TRK)
-        self.sphere(Vec3(0, 9 * s, 0), 5.2 * s, GRD)
-        self.sphere(Vec3(-1.5, 11 * s, 1.2), 3.6 * s, GR)
-        self.sphere(Vec3(2, 10 * s, -1), 3.2 * s, GR)
-        if self.fruit is not None:
-            for fx, fy, fz in ((-3, 8, 4), (3.5, 9.5, 3), (0.5, 12.5, 3.6)):
-                self.sphere(Vec3(fx * s, fy * s, fz * s), 1.0, self.fruit)
-
-
-class Pine(Static):
-    cone = None
-
-    def __init__(self, x, z, y):
-        super().__init__(x, z, y, PINE_SCALE)
-        self.half_width = 8
-        if Pine.cone is None:
-            Pine.cone = build_cone(1, 1)
-
-    def on_draw(self):
-        self.box(T(0, 1.5, 0), Vec3(1.8, 3, 1.8), TRK)
-        for y, r, h in ((2.5, 5.5, 7), (6, 4.3, 6), (9.5, 3, 5)):
-            self.prim(T(0, y, 0) * Mat4.from_scale(Vec3(r, h, r)), Pine.cone, GRD)
-
-
-class Rock(Static):
-    def on_draw(self):
-        self.box(T(0, 1.2, 0) * Mat4.from_euler(Vec3(0, 25, 0)), Vec3(4.5, 2.6, 3.6), GRY)
-        self.box(T(0.8, 2.6, 0.2) * Mat4.from_euler(Vec3(0, 40, 0)), Vec3(2.6, 1.4, 2.2), GRY)
-
-
-class Flower(Static):
-    def __init__(self, x, z, y, col):
-        super().__init__(x, z, y)
-        self.col = col
-        self.outline = None
-
-    def on_draw(self):
-        self.box(T(0, 0.7, 0), Vec3(0.3, 1.4, 0.3), GRD)
-        self.box(T(0, 1.6, 0), Vec3(1.2, 0.6, 1.2), self.col)
-        self.box(T(0, 1.75, 0), Vec3(0.5, 0.5, 0.5), YEL)
-
-
-class House(Static):
-    roof_prim = None
-
-    def __init__(self, x, z, y, roof, scale=1.0):
-        super().__init__(x, z, y, scale)
-        self.roof = roof
-        if House.roof_prim is None:
-            House.roof_prim = build_roof(1, 1, 1)
-
-    def on_draw(self):
-        self.box(T(0, 6, 0), Vec3(20, 12, 16), CREAM)
-        self.box(T(0, 0.6, 0), Vec3(21, 1.2, 17), SANDD)
-        self.prim(T(0, 12, 0) * Mat4.from_scale(Vec3(24, 8, 20)), House.roof_prim, self.roof)
-        self.box(T(6, 17, -2), Vec3(2.5, 6, 2.5), GRYD)
-        self.box(T(0, 5, 8.1), Vec3(5, 10, 0.6), TRK)
-        self.box(T(1.6, 5, 8.5), Vec3(0.6, 0.6, 0.4), YEL)
-        for wx in (-6.5, 6.5):
-            self.box(T(wx, 7, 8.1), Vec3(4, 3.6, 0.5), SHAL)
-            self.box(T(wx, 4.7, 8.4), Vec3(4.6, 0.8, 1.2), PINK if self.roof != PINK else RED)
-
-
-class Shop(Static):
-    def on_draw(self):
-        self.box(T(0, 6, 0), Vec3(24, 12, 16), CREAM)
-        self.box(T(0, 0.6, 0), Vec3(25, 1.2, 17), SANDD)
-        self.box(T(0, 12.6, 0), Vec3(25, 1.4, 17), TRK)
-        for i in range(6):
-            col = ORG if i % 2 else PAPER
-            self.box(T(-10 + i * 4, 10.5, 9.5) * Mat4.from_euler(Vec3(25, 0, 0)), Vec3(4, 0.5, 5), col)
-        self.box(T(0, 16, 6), Vec3(14, 5, 1), TRK)
-        self.box(T(0, 16, 6.6), Vec3(12, 3.5, 0.4), PAPER)
-        self.text(Vec3(-5, 17, 7.2), "SHOP", RED)
-        self.box(T(0, 3, 8.2), Vec3(20, 6, 1.5), TRKD)
-        for i, c in enumerate((ORG, RED, PINK, PEACH)):
-            self.sphere(Vec3(-6 + i * 4, 6.8, 8.3), 1.2, c)
 
 
 from people import CHARS, Person  # noqa: E402
@@ -331,10 +185,13 @@ class Game(Node):
         self.shading.direction = Vec3(-0.45, -1.0, -0.6)
         for c in range(len(PALETTE)):
             d = SHADE[c]
+            dd = SHADE[d]
+            m = MID.get(c, c)
+            # faces turned away from the light: two shadow steps; faces at a
+            # glancing angle: a half-shade; faces toward the light keep their color
+            steps = [dd, dd, d, m, c, c, c, c]
             for level in range(Shading.LEVEL_COUNT):
-                # two shadow steps for faces turned away from the light; lit faces keep their color
-                dd = SHADE[d]
-                self.shading[c, level] = (dd, dd) if level <= 1 else (d, d) if level == 2 else (c, c)
+                self.shading[c, level] = (steps[level], steps[level])
         self.camera = Camera()
         self.camera.clear_color = DDSEA
         self.camera.fov = 45
@@ -344,6 +201,7 @@ class Game(Node):
         self.pal_img = pyxel.Image(NCOL, 1)
         for i in range(NCOL):
             self.pal_img.pset(i, 0, i)
+        scenery.PAL = self.pal_img
         self.grid = gen_map()
         self.terrain = build_terrain(self.grid)
         self.solids = []  # (x, z, radius) or ("box", x0, z0, x1, z1)
@@ -423,14 +281,14 @@ class Game(Node):
             elif rnd.random() < 0.5:
                 self.add_child(Tree(x, z, GRASS_Y, None, seed=placed))
             else:
-                self.add_child(Pine(x, z, GRASS_Y))
+                self.add_child(Pine(x, z, GRASS_Y, seed=placed))
             self.solids.append((x, z, 4.6))
             placed += 1
-        for _ in range(6):
+        for i in range(6):
             for _ in range(200):
                 x, z = rnd.uniform(0, MAP_N * S), rnd.uniform(0, MAP_N * S)
                 if free(x, z, 5):
-                    self.add_child(Rock(x, z, GRASS_Y))
+                    self.add_child(Rock(x, z, GRASS_Y, seed=i))
                     self.solids.append((x, z, 3.2))
                     break
         for i in range(40):

@@ -1,4 +1,4 @@
-"""64-color palette arranged as material ramps."""
+"""128-color palette: 64 material ramps, 22 detail colors and 42 half-shades."""
 
 # 64 colors arranged as material ramps (light / base / shadow / deep), so
 # shaded faces use a real darker tone instead of dithering. Clothing hues get
@@ -28,7 +28,6 @@ RAMPS = [
 ]
 PALETTE = [c for _, cols in RAMPS for c in cols]
 NCOL = len(PALETTE)
-assert NCOL == 64, NCOL
 (K,
  FOAM, SHAL, SEA, DSEA, DDSEA,
  SANDL, SAND, SANDD, SANDDD,
@@ -60,3 +59,43 @@ SHADE.update({TRKD: K, LEAFD: K, HAIRK: K, GRYDD: K, NAVY: K, PURPD: NAVY,
               REDD: TRKD, ORGD: TRKD, YELD: ORGD, PINKD: REDD, SKIND: SKIN2,
               SKIN2D: TRKD, CREAMD: SANDDD, BLONDD: HAIRD, HAIRD: K, SOFTK: HAIRK,
               PEACH: ORG, SKY: SHAL, NIGHT: K, LIME: GR, TEALD: LEAF, BLUED: NAVY, SANDDD: TRK})
+
+# --- 22 detail colors for richer scenery (and clothes later)
+DETAIL = [
+    ("WHITE", 0xFFFFFF),
+    ("GLASSL", 0xE2F4F8), ("GLASS", 0x95CDE0), ("GLASSD", 0x5C8FB0),
+    ("BARKL", 0xA97C52), ("BARK", 0x7C5538), ("BARKD", 0x553726),
+    ("BRICKL", 0xDE8E6C), ("BRICK", 0xB9624B), ("BRICKD", 0x844038),
+    ("LEAFB", 0xCDE882), ("LEAFY", 0x93C84E), ("OLIVE", 0x5F8F3C),
+    ("MOSS", 0x8BA67C), ("LAV", 0xB8A2E6), ("BLOSSOM", 0xFAD2DE),
+    ("LAMP", 0xFFF0A6), ("SLATE", 0x7D8CA8), ("SLATED", 0x58627F),
+    ("CLAY", 0xD9A77A), ("CLAYD", 0xAE7B55), ("MINT", 0xC8F0D8),
+]
+for _k, (_name, _rgb) in enumerate(DETAIL):
+    globals()[_name] = 64 + _k
+    PALETTE.append(_rgb)
+SHADE.update({
+    WHITE: CREAM, GLASSL: GLASS, GLASS: GLASSD, GLASSD: NIGHT,
+    BARKL: BARK, BARK: BARKD, BARKD: TRKD, BRICKL: BRICK, BRICK: BRICKD, BRICKD: TRKD,
+    LEAFB: LEAFY, LEAFY: GR, OLIVE: LEAF, MOSS: OLIVE, LAV: PURPL, BLOSSOM: PINKL,
+    LAMP: YELL, SLATE: SLATED, SLATED: NIGHT, CLAY: CLAYD, CLAYD: TRK, MINT: TEALL,
+})
+
+# --- half-shades: a tone between a color and its shadow, so lit-to-shadow
+# turns on round shapes happen in more, smaller steps
+_NO_MID = {DSEA, SANDDD, SKIN2D, PURPD, SOFTK, REDD, ORGD, YELD, PINKD, TEALD, BLUED,
+           BLONDD, DIRTD}
+MID = {}
+for _c in range(64):
+    _d = SHADE[_c]
+    if _d in (_c, K) or _c in _NO_MID:
+        continue
+    _a, _b = PALETTE[_c], PALETTE[_d]
+    _rgb = 0
+    for _sh in (16, 8, 0):
+        _rgb |= (((_a >> _sh) & 255) + ((_b >> _sh) & 255)) // 2 << _sh
+    MID[_c] = len(PALETTE)
+    PALETTE.append(_rgb)
+NCOL = len(PALETTE)
+for _c in MID.values():
+    SHADE[_c] = _c
