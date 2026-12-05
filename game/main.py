@@ -320,6 +320,7 @@ class Game(Node):
              (pyxel.btn(pyxel.KEY_UP) or pyxel.btn(pyxel.GAMEPAD1_BUTTON_DPAD_UP))
         run = pyxel.btn(pyxel.KEY_X) or pyxel.btn(pyxel.KEY_SHIFT) or pyxel.btn(pyxel.GAMEPAD1_BUTTON_B)
         p.moving = bool(dx or dz)
+        p.running = bool(run)
         if p.moving:
             n = math.hypot(dx, dz)
             speed = 1.3 if run else 0.75

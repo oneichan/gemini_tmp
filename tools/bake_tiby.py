@@ -34,6 +34,7 @@ SCALE = 0.01  # the FBX is in centimetres
 SLOTS = ["skin", "hair", "top", "sleeve", "forearm", "bottom", "shin", "shoes"]
 HEAD_BONES = {"Neck", "Head", "Head_end"}
 HANG = 68  # degrees the arms are lowered from the model's T-like pose
+RUN_FRAMES = 16
 WALK_FRAMES = 24  # one pose per game frame or so, for a smooth walk
 
 
@@ -57,13 +58,14 @@ def about(pivot, r):
     return t @ r @ ti
 
 
-THIGH = 28  # degrees each leg swings forward and back
-KNEE = 55  # extra knee bend at mid-swing
-ARM = 22  # degrees each arm swings
 ELBOW = 12  # elbows are always a little bent, more on the forward swing
+# gait: (thigh swing, extra knee bend at mid-swing, arm swing, extra elbow bend,
+# how far the arms are lowered), degrees; running arms swing a little out to the sides
+WALK = (32, 60, 32, 22, HANG)
+RUN = (44, 85, 48, 45, HANG - 12)
 
 
-def pose_for(phase):
+def pose_for(phase, gait=WALK):
     """World rotations per bone (None = standing).
 
     Angles about x: positive turns a hanging limb backward. In the rest pose
@@ -72,12 +74,13 @@ def pose_for(phase):
     """
     s = 0.0 if phase is None else math.sin(phase)
     c = 0.0 if phase is None else math.cos(phase)
+    THIGH, KNEE, ARM, BEND, hang = gait
     p = {
         # opposite arm to leg: the left arm swings forward as the left leg goes back
-        "Upper Arm.L": rot("x", -ARM * s) @ rot("z", -HANG),
-        "Upper Arm.R": rot("x", ARM * s) @ rot("z", HANG),
-        "Lower Arm.L": rot("y", -(ELBOW + 18 * max(0.0, s))),
-        "Lower Arm.R": rot("y", ELBOW + 18 * max(0.0, -s)),
+        "Upper Arm.L": rot("x", -ARM * s) @ rot("z", -hang),
+        "Upper Arm.R": rot("x", ARM * s) @ rot("z", hang),
+        "Lower Arm.L": rot("y", -(ELBOW + BEND * max(0.0, s))),
+        "Lower Arm.R": rot("y", ELBOW + BEND * max(0.0, -s)),
     }
     if phase is None:
         return p
@@ -178,6 +181,8 @@ def main():
     frames = {"stand": stand}
     for k in range(WALK_FRAMES):
         frames[f"walk{k}"] = posed(pose_for(2 * math.pi * k / WALK_FRAMES))
+    for k in range(RUN_FRAMES):
+        frames[f"run{k}"] = posed(pose_for(2 * math.pi * k / RUN_FRAMES, RUN))
 
     # split: the head (rigid on the neck) is one shape; the body has frames
     used_head = sorted({i for t, h in zip(tris, head_tri) if h for i in t})
@@ -190,7 +195,7 @@ def main():
         out = []
         for i in ids:
             p = ps[i] - (sub if sub is not None else 0)
-            out += [round(float(x), 4) for x in p]
+            out += [round(float(x), 3) for x in p]
         return out
 
     body = {"tri": [[bmap[i] for i in t] for t, h in zip(tris, head_tri) if not h],

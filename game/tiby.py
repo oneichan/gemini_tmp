@@ -83,8 +83,9 @@ def neck():
     return data()["head"]["pivot"]
 
 
-def walk_frames():
-    return sum(1 for k in data()["body"]["frames"] if k.startswith("walk"))
+def frame_count(gait):
+    """How many poses the "walk" or "run" cycle has."""
+    return sum(1 for k in data()["body"]["frames"] if k.startswith(gait))
 
 
 def slot_image(colors):

@@ -244,6 +244,7 @@ class Person(Node):
         self.walk = 0.0
         self.idle = random.uniform(0, 6)
         self.moving = False
+        self.running = False
         self.shadow_col = GRD
         self.tier = "M"
         self.cur_tier = "M"
@@ -277,7 +278,8 @@ class Person(Node):
         self.untilt = Mat4.IDENTITY
         if self.moving and USE_TIBY:
             # lean into the walk and rock over onto the foot carrying the body
-            tilt = R(5, 0, -2.5 * math.cos(self.walk))
+            lean = 11 if self.running else 6
+            tilt = R(lean, 0, -4.0 * math.cos(self.walk))
             m = m * tilt
             self.untilt = tilt.inverse()  # keeps the ground shadow flat
         self.transform = m * S(s, s, s)
@@ -326,13 +328,17 @@ class Person(Node):
         g, hs = c["girth"], c["head"]
         gx = 1.0 + 0.8 * (g - 1)
         if self.moving:
-            n = tiby.walk_frames()
-            frame = "walk%d" % (round(self.walk / (2 * math.pi) * n) % n)
-            bob = abs(math.cos(self.walk)) * 0.35
+            gait = "run" if self.running else "walk"
+            n = tiby.frame_count(gait)
+            frame = "%s%d" % (gait, round(self.walk / (2 * math.pi) * n) % n)
+            # a springy bounce: up as each leg passes under the body
+            bob = abs(math.cos(self.walk)) * (1.2 if self.running else 0.8)
         else:
             frame = "stand"
             bob = math.sin(self.idle) * 0.12
-        self.prim(T(0, bob, 0) * S(TK * gx, TK, TK * gx) * T(0, 0, TZ), tiby.body(frame), self.slot_img)
+        # hips twist a little with each stride
+        twist = R(0, 6 * math.sin(self.walk), 0) if self.moving else Mat4.IDENTITY
+        self.prim(T(0, bob, 0) * twist * S(TK * gx, TK, TK * gx) * T(0, 0, TZ), tiby.body(frame), self.slot_img)
         nx, ny, nz = tiby.neck()
         neck_y = bob + ny * TK
         hk = TK * hs
