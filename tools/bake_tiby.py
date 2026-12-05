@@ -43,6 +43,8 @@ def rot(axis, deg):
     m = np.eye(4)
     if axis == "x":
         m[1:3, 1:3] = [[c, -s], [s, c]]
+    elif axis == "y":
+        m[0, 0], m[0, 2], m[2, 0], m[2, 2] = c, s, -s, c
     else:  # z
         m[0:2, 0:2] = [[c, -s], [s, c]]
     return m
@@ -55,21 +57,40 @@ def about(pivot, r):
     return t @ r @ ti
 
 
+THIGH = 28  # degrees each leg swings forward and back
+KNEE = 55  # extra knee bend at mid-swing
+ARM = 22  # degrees each arm swings
+ELBOW = 12  # elbows are always a little bent, more on the forward swing
+
+
 def pose_for(phase):
-    """World rotations per bone: arms lowered, plus a walk swing (None = stand)."""
-    swing = 0.0 if phase is None else math.sin(phase)
-    leg = 26 * swing
-    arm = 24 * swing
+    """World rotations per bone (None = standing).
+
+    Angles about x: positive turns a hanging limb backward. In the rest pose
+    the arms point sideways, so elbows bend about y there (before the arms
+    are lowered) to fold the forearms forward.
+    """
+    s = 0.0 if phase is None else math.sin(phase)
+    c = 0.0 if phase is None else math.cos(phase)
     p = {
-        "Upper Arm.L": rot("x", -arm) @ rot("z", -HANG),
-        "Upper Arm.R": rot("x", arm) @ rot("z", HANG),
-        "Upper Leg.L": rot("x", leg),
-        "Upper Leg.R": rot("x", -leg),
+        # opposite arm to leg: the left arm swings forward as the left leg goes back
+        "Upper Arm.L": rot("x", -ARM * s) @ rot("z", -HANG),
+        "Upper Arm.R": rot("x", ARM * s) @ rot("z", HANG),
+        "Lower Arm.L": rot("y", -(ELBOW + 18 * max(0.0, s))),
+        "Lower Arm.R": rot("y", ELBOW + 18 * max(0.0, -s)),
     }
-    if phase is not None:
-        # bend the knee of the leg that is swinging back
-        p["Lower Leg.L"] = rot("x", -max(0.0, swing) * 30)
-        p["Lower Leg.R"] = rot("x", -max(0.0, -swing) * 30)
+    if phase is None:
+        return p
+    for side, sign in (("L", 1), ("R", -1)):
+        thigh = THIGH * s * sign
+        # the knee folds while the leg swings forward (its angle shrinking)
+        # and is nearly straight while the leg carries the body
+        swing = max(0.0, -c * sign)
+        knee = 6 + KNEE * swing ** 1.5
+        p["Upper Leg." + side] = rot("x", thigh)
+        p["Lower Leg." + side] = rot("x", knee)
+        # keep the sole closer to level
+        p["Foot." + side] = rot("x", -0.55 * (thigh + knee))
     return p
 
 

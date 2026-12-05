@@ -273,7 +273,14 @@ class Person(Node):
 
     def place(self):
         s = PERSON_SCALE * self.c["height"]
-        self.transform = T(self.x, self.y, self.z) * R(0, self.heading, 0) * S(s, s, s)
+        m = T(self.x, self.y, self.z) * R(0, self.heading, 0)
+        self.untilt = Mat4.IDENTITY
+        if self.moving and USE_TIBY:
+            # lean into the walk and rock over onto the foot carrying the body
+            tilt = R(5, 0, -2.5 * math.cos(self.walk))
+            m = m * tilt
+            self.untilt = tilt.inverse()  # keeps the ground shadow flat
+        self.transform = m * S(s, s, s)
 
     def on_update(self):
         self.idle += 0.08
@@ -767,7 +774,7 @@ class Person(Node):
         self.shaded(False)
         self.depth_offset(-0.05)
         # solid shadow in the darker tone of the ground below (no flickery dither)
-        self.elli(T(0, 0.08, 0) * R(-90, 0, 0), 7 * (0.8 + 0.2 * g), 6, self.shadow_col)
+        self.elli(self.untilt * T(0, 0.08, 0) * R(-90, 0, 0), 7 * (0.8 + 0.2 * g), 6, self.shadow_col)
         self.depth_offset(0)
         self.shaded(True)
         self.outline = K
